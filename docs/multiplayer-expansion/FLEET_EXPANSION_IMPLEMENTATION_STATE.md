@@ -14,9 +14,9 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M01 — Generic IDs and ownership (COMPLETE, commit pending)
+- **Current milestone:** M02 — Fleet state model (COMPLETE, commit pending)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** M00 (commit `484b0ec`); M01 (see report for ending SHA)
+- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (see report for ending SHA)
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -25,8 +25,8 @@ the authoritative engineering methodology is
 | Milestone | Status | Exit criteria summary |
 | --- | --- | --- |
 | M00 Baseline and documentation | COMPLETE (`484b0ec`) | no gameplay change; baseline tests recorded; docs authority unambiguous |
-| M01 IDs and generic ownership | COMPLETE (commit pending) | classic one-tank Multiplayer and Single Player unchanged |
-| M02 Fleet state with one tank | NOT STARTED | one-tank behavior identical through fleet collections |
+| M01 IDs and generic ownership | COMPLETE (`d6121b3`) | classic one-tank Multiplayer and Single Player unchanged |
+| M02 Fleet state with one tank | COMPLETE (commit pending) | one-tank behavior identical through fleet collections |
 | M03 Per-tank runtime and rules | NOT STARTED | all singleton simulation behavior expressed through tank collection |
 | M04 Two online Solo tanks vertical slice | NOT STARTED | two players complete a match in two solo tanks |
 | M05 Generic 1–4 player fleet lobby | NOT STARTED | valid solo-tank layouts launch |
@@ -132,6 +132,13 @@ implementation report.
   This legacy omission path is intentional and documented in
   `src/server/room.ts` (`resolveRequestTankId`); it should be removed when the
   fleet lobby lands in M05.
+- M02: `MatchState.tank`/`MatchState.turret` are documented temporary
+  compatibility projections of `fleet.tanks[0].body`/`.turret` (same object
+  identity in local/server runtimes; value-identical after snapshot
+  hydration). Removal milestone: M03/M11 when every system reads the fleet
+  collection. Each snapshot currently duplicates the tank/turret block
+  (~1.1 KB measured with one tank); the duplication disappears when the
+  compat projections are removed.
 
 ## Protocol and migration status
 
@@ -160,6 +167,12 @@ implementation report.
 - Server derives control from the authoritative assignment: input/action
   messages that name a tank the sender does not own are rejected
   (`wrong_tank`) before any state change.
+- M02 introduced `src/shared/fleet/state.ts` (`TankEntityState`,
+  `FleetMatchState`, `TankRelicState`, `RewardGuardState`) and made
+  `MatchState.fleet` authoritative with exactly one compatibility tank.
+  Relic/guard entity fields are shape-complete placeholders until M08/M09
+  own their behavior; the relic block is truthfully projected from
+  `teamProgression` at match creation.
 
 ## Tests run and latest results
 
@@ -172,6 +185,13 @@ implementation report.
   sequences` spec fails identically at clean HEAD (proven in an isolated
   HEAD worktree), so it is a pre-existing browser-suite failure, not an M01
   regression.
+- M02: `npm test` — 202/206 files pass; 1574/1582 tests pass (8 pre-existing
+  failures remain; `chargeScaling` was intermittent and passed this run).
+- M02: `npm run build` — PASS.
+- M02: netcode browser gate — 4/4 PASS excluding the proven pre-existing
+  reconnect spec; the MG responsiveness timing assertion flaked once under
+  load (2946ms vs 2000ms headless budget) and passed in isolation at 74ms
+  with the functional firing assertion green.
 
 ## Browser/manual qualification performed
 
@@ -186,10 +206,10 @@ implementation report.
 
 ## Next exact task
 
-M02 — Fleet state model with one compatibility tank:
-replace the singular `MatchState.tank`/`turret` with an authoritative
-`fleet.tanks[0]` (+ players/assignments) collection while preserving
-one-tank behavior through documented temporary compatibility getters.
+M03 — Per-tank runtime and rules:
+create `FleetSystem`/`TankRuntime` with per-tank body/turret/rules/loadout/
+weapon/input ownership and migrate simulation reads off the singular
+`state.tank`/`state.turret`, while still running one tank.
 
 ## Authoritative files
 

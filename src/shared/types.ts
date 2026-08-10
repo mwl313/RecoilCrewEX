@@ -3,6 +3,7 @@ import type { DamageSource } from './damage/damageTypes';
 import type { SpawnOwnership } from './horde/spawnOwnership';
 import type { EnemyActionCue } from './animation/enemyActionCue';
 import type { PlayerId, TankId } from './fleet/ownership';
+import type { FleetMatchState } from './fleet/state';
 import type {
   MatchFlowState,
   ProgressionSelectionState,
@@ -313,7 +314,16 @@ export interface MatchState {
   time: number;
   duration: number;
   phase: Phase;
+  /**
+   * Authoritative fleet state (M02). With one tank,
+   * `tank`/`turret` below are temporary compatibility projections of
+   * `fleet.tanks[0].body`/`.turret`; remove them when all systems read the
+   * fleet collection (M03+).
+   */
+  fleet: FleetMatchState;
+  /** TODO(EX-M03): compatibility projection of fleet.tanks[0].body. */
   tank: TankState;
+  /** TODO(EX-M03): compatibility projection of fleet.tanks[0].turret. */
   turret: TurretState;
   combo: ComboState;
   build: BuildState;

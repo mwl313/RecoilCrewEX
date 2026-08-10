@@ -42,6 +42,7 @@ import type {
   ShellState,
   SimEvent,
   TruckState,
+  TurretState,
 } from '../types';
 import type {
   MatchOwnership,
@@ -54,6 +55,8 @@ import {
   defaultAssignments,
   FLEET_DEFAULT_TANK_ID,
 } from '../fleet/ownership';
+import type { FleetMatchState } from '../fleet/state';
+import { createRewardGuardState, createTankRelicState } from '../fleet/state';
 
 function makeBarrels(world: ArenaWorld): BarrelState[] {
   return world.barrels.map((b) => ({ id: b.id, x: b.x, z: b.z, exploded: false, fuseT: 0, flash: 0, hp: 0 }));
@@ -96,44 +99,82 @@ function initialTank(rules: MatchRules, world: ArenaWorld, tankId: TankId): Matc
   };
 }
 
-function initialState(matchId: string, rules: MatchRules, world: ArenaWorld, tankId: TankId): MatchState {
+function initialState(
+  matchId: string,
+  rules: MatchRules,
+  world: ArenaWorld,
+  tankId: TankId,
+  assignments: PlayerAssignment[],
+): MatchState {
+  const tank = initialTank(rules, world, tankId);
+  const turret: TurretState = {
+    yaw: Math.PI / 2,
+    pitch: 0.05,
+    cannonHeld: false,
+    cannonHoldT: 0,
+    cannonChargeRatio: 0,
+    cannonChargeFull: false,
+    cannonCooldown: 0,
+    cannonFlash: 0,
+    mgCooldown: 0,
+    mgFiring: false,
+  };
+  const teamProgression = {
+    level: 1,
+    currentXp: 0,
+    xpForNextLevel: 20,
+    totalXpCollected: 0,
+    pendingLevelUps: 0,
+    levelUpOffersCompleted: 0,
+    levelUpgradeSummary: [],
+    treasureChestsOpened: 0,
+    relicAcquisitionSequence: 0,
+    relicStacks: {},
+    relicAcquisitionOrder: [],
+    activeSelection: null,
+    lastRelicResult: null,
+    pendingRelicResults: [],
+  };
+  const controlMode = assignments.some((a) => a.station === 'solo') ? 'solo' : 'split';
+  const fleet: FleetMatchState = {
+    tanks: [
+      {
+        id: tankId,
+        archetypeId: rules.mode?.tank ?? 'tank.default',
+        controlMode,
+        body: tank,
+        turret,
+        disabled: false,
+        repairRemaining: 0,
+        relics: createTankRelicState(
+          { ...teamProgression.relicStacks },
+          [...(teamProgression.relicAcquisitionOrder ?? [])],
+          teamProgression.relicAcquisitionSequence,
+        ),
+        rewardGuard: createRewardGuardState(),
+      },
+    ],
+    players: assignments.map((a) => ({
+      playerId: a.playerId,
+      connected: true,
+      assignment: { ...a },
+    })),
+    assignments: assignments.map((a) => ({ ...a })),
+  };
   return {
     matchId,
     time: 0,
     duration: rules.duration,
     phase: 'running',
-    tank: initialTank(rules, world, tankId),
-    turret: {
-      yaw: Math.PI / 2,
-      pitch: 0.05,
-      cannonHeld: false,
-      cannonHoldT: 0,
-      cannonChargeRatio: 0,
-      cannonChargeFull: false,
-      cannonCooldown: 0,
-      cannonFlash: 0,
-      mgCooldown: 0,
-      mgFiring: false,
-    },
+    // M02 compatibility projections: identical object references in local and
+    // server runtimes; value-identical after snapshot hydration.
+    tank,
+    turret,
+    fleet,
     combo: { multiplier: 1, points: 0, lastDriverT: -99, lastGunnerT: -99, lastAnyT: -99, best: 1 },
     build: { capabilities: [...(rules.mode?.defaultCapabilities ?? [])] },
     matchFlow: 'playing',
-    teamProgression: {
-      level: 1,
-      currentXp: 0,
-      xpForNextLevel: 20,
-      totalXpCollected: 0,
-      pendingLevelUps: 0,
-      levelUpOffersCompleted: 0,
-      levelUpgradeSummary: [],
-      treasureChestsOpened: 0,
-      relicAcquisitionSequence: 0,
-      relicStacks: {},
-      relicAcquisitionOrder: [],
-      activeSelection: null,
-      lastRelicResult: null,
-      pendingRelicResults: [],
-    },
+    teamProgression,
     chests: [],
     xpShards: [],
     stats: {
@@ -235,7 +276,13 @@ export class MatchRuntime {
       if (a.station === 'driver') this.ownership.driverPlayerId = a.playerId;
       else if (a.station === 'gunner') this.ownership.gunnerPlayerId = a.playerId;
     }
-    this.state = initialState(matchId, this.rules, this.world, this.ownership.tankId);
+    this.state = initialState(
+      matchId,
+      this.rules,
+      this.world,
+      this.ownership.tankId,
+      this.assignments,
+    );
     this.fallTracker = new AuthoritativeFallTracker(this.state.tank.grounded, this.state.tank.y);
     this.eventBus = new GameplayEventBus();
     const monsterRun = this.resolveMonsterRun(matchId);
@@ -460,11 +507,21 @@ export class MatchRuntime {
 
   /** Stable tank entity id of this match's tank (0 until the fleet grows). */
   getTankId(): TankId {
-    return this.ownership.tankId;
+    return this.state.fleet.tanks[0]?.id ?? this.ownership.tankId;
   }
 
   getAssignments(): PlayerAssignment[] {
     return [...this.assignments];
+  }
+
+  /** Authoritative fleet entity lookup by stable tank id. */
+  getFleetTank(tankId: TankId): MatchState['fleet']['tanks'][number] | null {
+    return this.state.fleet.tanks.find((t) => t.id === tankId) ?? null;
+  }
+
+  /** The match's primary (and currently only) fleet tank entity. */
+  primaryTankEntity(): MatchState['fleet']['tanks'][number] {
+    return this.state.fleet.tanks[0];
   }
 
   assignmentForPlayer(playerId: PlayerId): PlayerAssignment | null {

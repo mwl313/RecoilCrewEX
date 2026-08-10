@@ -3,16 +3,33 @@ import { SnapshotBuffer, interpolateMatchState, type SnapshotEnvelope } from '..
 import type { MatchState } from '../src/shared/types';
 
 function state(time: number, z: number, yaw = 0): MatchState {
+  const tank = {
+    x: 0, y: 0, z, vx: 0, vy: 0, vz: 0, yaw, yawVel: 0, pitch: 0, roll: 0,
+    integrity: 100, dashCooldown: 0, dashPresentationT: 0, dashDamageT: 0, shieldedT: 0, deadT: 0, grounded: true, drift: false,
+  };
+  const turret = { yaw: 0, pitch: 0, cannonHeld: false, cannonHoldT: 0, cannonChargeRatio: 0, cannonChargeFull: false, cannonCooldown: 0, cannonFlash: 0, mgCooldown: 0, mgFiring: false };
   return {
     matchId: 'm',
     time,
     duration: 90,
     phase: 'running',
-    tank: {
-      x: 0, y: 0, z, vx: 0, vy: 0, vz: 0, yaw, yawVel: 0, pitch: 0, roll: 0,
-      integrity: 100, dashCooldown: 0, dashPresentationT: 0, dashDamageT: 0, shieldedT: 0, deadT: 0, grounded: true, drift: false,
+    tank,
+    turret,
+    fleet: {
+      tanks: [{
+        id: 0,
+        archetypeId: 'tank.default',
+        controlMode: 'solo',
+        body: tank,
+        turret,
+        disabled: false,
+        repairRemaining: 0,
+        relics: { stacks: {}, acquisitionOrder: [], acquisitionSequence: 0 },
+        rewardGuard: { active: false, startedAt: 0, expiresAt: 0, rearmAt: 0, source: null },
+      }],
+      players: [],
+      assignments: [],
     },
-    turret: { yaw: 0, pitch: 0, cannonHeld: false, cannonHoldT: 0, cannonChargeRatio: 0, cannonChargeFull: false, cannonCooldown: 0, cannonFlash: 0, mgCooldown: 0, mgFiring: false },
     combo: { multiplier: 1, points: 0, lastDriverT: -99, lastGunnerT: -99, lastAnyT: -99, best: 1 },
     build: { capabilities: [] },
     matchFlow: 'playing',

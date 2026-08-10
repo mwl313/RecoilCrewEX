@@ -9,19 +9,36 @@ import type { MatchState } from '../../src/shared/types';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function state(overrides: Partial<MatchState> = {}): MatchState {
+  const tank = {
+    x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, yawVel: 0, pitch: 0, roll: 0,
+    integrity: 100, dashCooldown: 0, dashPresentationT: 0, dashDamageT: 0,
+    shieldedT: 0, deadT: 0, grounded: true, drift: false, landingGripT: 0,
+  };
+  const turret = {
+    yaw: 0, pitch: 0, cannonHeld: false, cannonHoldT: 0, cannonChargeRatio: 0,
+    cannonChargeFull: false, cannonCooldown: 0, cannonFlash: 0, mgCooldown: 0, mgFiring: false,
+  };
   return {
     matchId: 'hud-test',
     time: 10,
     duration: 180,
     phase: 'running',
-    tank: {
-      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: 0, yawVel: 0, pitch: 0, roll: 0,
-      integrity: 100, dashCooldown: 0, dashPresentationT: 0, dashDamageT: 0,
-      shieldedT: 0, deadT: 0, grounded: true, drift: false, landingGripT: 0,
-    },
-    turret: {
-      yaw: 0, pitch: 0, cannonHeld: false, cannonHoldT: 0, cannonChargeRatio: 0,
-      cannonChargeFull: false, cannonCooldown: 0, cannonFlash: 0, mgCooldown: 0, mgFiring: false,
+    tank,
+    turret,
+    fleet: {
+      tanks: [{
+        id: 0,
+        archetypeId: 'tank.default',
+        controlMode: 'solo',
+        body: tank,
+        turret,
+        disabled: false,
+        repairRemaining: 0,
+        relics: { stacks: {}, acquisitionOrder: [], acquisitionSequence: 0 },
+        rewardGuard: { active: false, startedAt: 0, expiresAt: 0, rearmAt: 0, source: null },
+      }],
+      players: [],
+      assignments: [],
     },
     combo: { multiplier: 1, points: 0, lastDriverT: -99, lastGunnerT: -99, lastAnyT: -99, best: 1 },
     build: { capabilities: [] },
