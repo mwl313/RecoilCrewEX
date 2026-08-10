@@ -206,6 +206,8 @@ export interface SelectUpgradeMessage extends ProtocolEnvelope {
   t: 'selectUpgrade';
   offerId: string;
   cardIndex: number;
+  /** M08: optional explicit player (falls back to the sender's role). */
+  playerId?: PlayerId;
 }
 
 export interface SkipRelicPresentationMessage extends ProtocolEnvelope {

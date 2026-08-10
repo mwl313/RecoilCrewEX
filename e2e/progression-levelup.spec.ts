@@ -19,15 +19,15 @@ test('single player collects XP, levels up, chooses a card, and resumes', async 
     (window as unknown as { __recoil: { progression: { xp(v: number): void } } }).__recoil.progression.xp(20);
   });
 
-  // The authoritative flow pauses and the roulette overlay appears.
+  // The live offer overlay appears while the match keeps running (M08).
   await page.waitForFunction(() => {
-    const s = (window as unknown as { __recoil: { state(): { matchFlow: string; teamProgression: { level: number } } | null } }).__recoil.state();
+    const s = (window as unknown as { __recoil: { state(): { matchFlow: string; fleet: { players: Array<{ progression: { level: number } }> } } | null } }).__recoil.state();
     return s?.matchFlow === 'upgradeSelection';
   });
   const state = await page.evaluate(() =>
-    (window as unknown as { __recoil: { state(): { teamProgression: { level: number } } } }).__recoil.state(),
+    (window as unknown as { __recoil: { state(): { fleet: { players: Array<{ progression: { level: number } }> } } } }).__recoil.state(),
   );
-  expect(state.teamProgression.level).toBe(2);
+  expect(state.fleet.players[0].progression.level).toBe(2);
   await expect(page.locator('#progression-overlay')).toBeVisible();
   await expect(page.locator('#progression-overlay button')).toHaveCount(3);
   expect(await page.evaluate(() => {
@@ -35,7 +35,7 @@ test('single player collects XP, levels up, chooses a card, and resumes', async 
       __recoil: { inputState(): { locked: boolean; context: string } };
     }).__recoil.inputState();
     return input;
-  })).toMatchObject({ locked: true, context: 'progressionUpgrade' });
+  })).toMatchObject({ locked: true, context: 'gameplay' });
 
   // Pointer-lock-safe direct selection never needs Escape or a DOM cursor.
   await page.keyboard.press('Digit2');

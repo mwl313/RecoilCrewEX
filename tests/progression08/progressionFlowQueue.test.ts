@@ -4,7 +4,7 @@ import { claimChest, completeRelicReveal, makeMatch, revealChest, resolveAllOffe
 describe('serialized progression reward flow', () => {
   it('one chest flow blocks nested claims and yields to queued level-ups afterward', () => {
     const m = makeMatch('mode.singlePlayerScoreAttack', 'queue-relic-first');
-    m.state.teamProgression.pendingLevelUps = 1;
+    m.state.fleet.players[0].progression.pendingLevelUps = 1;
     const first = m.systems.progression.spawnChest('mapStart', 3, 3);
     claimChest(m, first, 1_000);
     const second = m.systems.progression.spawnChest('mapStart', 4, 4);

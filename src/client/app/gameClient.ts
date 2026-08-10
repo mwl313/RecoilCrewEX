@@ -24,6 +24,8 @@ import type { TankId } from '../../shared/fleet/ownership';
 import { FLEET_DEFAULT_TANK_ID } from '../../shared/fleet/ownership';
 import type { TankStation } from '../../shared/fleet/ownership';
 import type { FleetTankView, RemoteFrame } from '../prediction/remoteInterpolator';
+import type { PlayerUpgradeSelection } from '../../shared/progression/progressionTypes';
+import type { ProgressionSelectionState } from '../../shared/progression/progressionTypes';
 import type { DriverInput } from '../../shared/types';
 import type { ContentPack } from '../../shared/content/contentPack';
 import { MULTIPLAYER_SESSION, SINGLE_PLAYER_SESSION, type GameSessionContext } from '../../shared/session/gameSessionKind';
@@ -92,7 +94,9 @@ export class GameClient {
   singlePlayerMatch: Match | null = null;
   role: Role = 'driver';
   private tankId: TankId = FLEET_DEFAULT_TANK_ID;
+  private playerId = '';
   private station: TankStation | null = null;
+  private localOffer: ProgressionSelectionState | null = null;
   private readonly remoteTankRigs = new Map<TankId, TankRig>();
   session: GameSessionContext = MULTIPLAYER_SESSION;
   time = 0;
@@ -377,6 +381,15 @@ export class GameClient {
   setTankId(tankId: TankId): void {
     this.tankId = tankId;
     this.prediction.setTankId(tankId);
+  }
+
+  /** Authoritative player id for personal progression messages (M08). */
+  setPlayerId(playerId: string): void {
+    this.playerId = playerId;
+  }
+
+  getLocalOffer(): ProgressionSelectionState | null {
+    return this.localOffer;
   }
 
   /** Authoritative station for this client (solo sends both input sections). */
@@ -822,8 +835,20 @@ export class GameClient {
     movementRulesRevision?: number;
     movement?: unknown;
     sectors?: AggregateSectorRecord[];
+    localOffer?: PlayerUpgradeSelection | null;
   }): void {
     this.latestSectors = msg.sectors ?? [];
+    this.localOffer = msg.localOffer
+      ? {
+          offerId: msg.localOffer.offerId,
+          kind: 'upgrade',
+          level: msg.localOffer.level,
+          expiresAtWallMs: msg.localOffer.expiresAtWallMs,
+          offerStartedAtWallMs: msg.localOffer.offerStartedAtWallMs,
+          singlePlayerOffer: msg.localOffer.cards,
+          resolved: msg.localOffer.resolved,
+        }
+      : null;
     this.presenter.setSnapshot(msg as never);
   }
 
@@ -1518,16 +1543,25 @@ export class GameClient {
   /** Send/submit the selected upgrade card (authoritative path). */
   submitUpgrade(cardIndex: number): void {
     const latest = this.presenter.latest;
-    const selection = latest?.teamProgression.activeSelection;
-    if (!selection || latest?.matchFlow !== 'upgradeSelection') return;
+    const selection = this.localOffer ?? latest?.teamProgression.activeSelection ?? null;
+    if (!selection) return;
     if (this.session.kind === 'singlePlayer' && this.singlePlayerMatch) {
-      const result = this.singlePlayerMatch.submitProgressionSelection('single', selection.offerId, cardIndex);
+      const result = this.singlePlayerMatch.submitPlayerProgressionSelection(
+        this.playerId || 'single',
+        selection.offerId,
+        cardIndex,
+      );
       // Single Player authority resolves synchronously. Restore gameplay input
       // in the same event turn so the first post-overlay mouse delta is not
       // consumed by the now-closed card selector before the next RAF.
       if (result.accepted) this.syncProgressionInputContext();
     } else if (this.onSendInput) {
-      this.onSendInput({ t: 'selectUpgrade', offerId: selection.offerId, cardIndex });
+      this.onSendInput({
+        t: 'selectUpgrade',
+        offerId: selection.offerId,
+        cardIndex,
+        playerId: this.playerId,
+      });
     }
   }
 
@@ -1559,9 +1593,7 @@ export class GameClient {
     const latest = this.presenter.latest;
     const selection = latest?.teamProgression.activeSelection;
     const previousActive = this.progressionInput.active();
-    if (latest?.matchFlow === 'upgradeSelection' && selection?.kind === 'upgrade') {
-      this.progressionInput.sync('upgrade', selection.offerId);
-    } else if (latest?.matchFlow === 'relicOpening') {
+    if (latest?.matchFlow === 'relicOpening') {
       const chest = latest.chests.find((entry) => entry.lifecycle === 'opening');
       this.progressionInput.sync('relic', `opening:${chest?.id ?? 'unknown'}`);
       // Opening has no UI action; discard click/Space edges so they cannot
@@ -1584,7 +1616,7 @@ export class GameClient {
     const latest = this.presenter.latest;
     if (!latest || !this.progressionOverlay) return;
     const role = this.session.kind === 'singlePlayer' ? 'single' : this.role;
-    this.progressionOverlay.update(latest, role, Date.now());
+    this.progressionOverlay.update(latest, role, Date.now(), this.localOffer ?? undefined);
     this.progressionOverlay.handleInput(this.input.consumeProgressionInput());
     let debug = '';
     try {

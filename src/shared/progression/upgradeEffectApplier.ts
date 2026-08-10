@@ -14,12 +14,17 @@ export function applyUpgradeCard(
   card: UpgradeCard,
   telemetry: ProgressionTelemetry,
   summary?: LevelUpgradeStatSummary[],
+  playerId?: string,
 ): void {
-  const modifierId = `upgrade.${offerId}.${card.cardId}`;
+  const modifierId = playerId
+    ? `playerUpgrade:${playerId}:${offerId}:${card.cardId}`
+    : `upgrade.${offerId}.${card.cardId}`;
   for (const effect of card.rolledEffects) {
     rules.addModifier(
       statModifier(modifierId, effect.statId, effect.operation, effect.value, {
-        source: `progression:level:${card.categoryId}`,
+        source: playerId
+          ? `playerUpgrade:${playerId}:${card.categoryId}`
+          : `progression:level:${card.categoryId}`,
         priority: 40,
         stacking: 'stack',
         tags: ['levelUpgrade', card.categoryId],

@@ -752,7 +752,16 @@ export class RoomManager {
       if (room.phase !== 'running' || !room.match || !client.role) return;
       const offerId = typeof raw.offerId === 'string' ? raw.offerId : '';
       const cardIndex = typeof raw.cardIndex === 'number' ? raw.cardIndex : -1;
-      room.match.submitProgressionSelection(client.role, offerId, cardIndex);
+      const playerId = typeof raw.playerId === 'string' ? raw.playerId : client.playerId;
+      const result = room.match.submitPlayerProgressionSelection(
+        playerId,
+        offerId,
+        cardIndex,
+      );
+      if (!result.accepted) {
+        // Legacy role-based fallback for old clients/tests.
+        room.match.submitProgressionSelection(client.role, offerId, cardIndex);
+      }
       return;
     }
     if (t === 'acknowledgeRelic' || t === 'skipRelicPresentation') {
@@ -1200,6 +1209,9 @@ export class RoomManager {
         const tracker = room.perClientHorde.get(client.playerId);
         if (!tracker) continue;
         const entity = room.match.state.fleet.tanks.find((t) => t.id === client.tankId);
+        const playerState = room.match.state.fleet.players.find(
+          (p) => p.playerId === client.playerId,
+        );
         const hordeBlock = tracker.track(
           room.match.state.enemies,
           room.match.state.time,
@@ -1212,6 +1224,7 @@ export class RoomManager {
         );
         this.send(client, {
           ...base,
+          localOffer: playerState?.progression.activeUpgradeSelection ?? null,
           state: {
             ...room.match.state,
             enemies: [],

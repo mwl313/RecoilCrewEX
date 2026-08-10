@@ -20,9 +20,9 @@ test('new match resets progression state (rematch/reconnect recovery)', async ({
     (window as unknown as { __recoil: { progression: { submitUpgrade(i: number): void } } }).__recoil.progression.submitUpgrade(0);
   });
   const progressed = await page.evaluate(() =>
-    (window as unknown as { __recoil: { state(): { teamProgression: { level: number } } } }).__recoil.state(),
+    (window as unknown as { __recoil: { state(): { fleet: { players: Array<{ progression: { level: number } }> } } } }).__recoil.state(),
   );
-  expect(progressed.teamProgression.level).toBeGreaterThan(1);
+  expect(progressed.fleet.players[0].progression.level).toBeGreaterThan(1);
 
   // A fresh match (reload → new Single Player session) resets progression;
   // the reconnect path reconstructs from fresh snapshots with the same reset

@@ -78,6 +78,9 @@ export interface SystemContext {
   ownershipFor(tankId: TankId): { driverPlayerId: string | null; gunnerPlayerId: string | null };
   /** Tank whose weapon step is currently running (M04 per-tank actions). */
   activeTankId: TankId | null;
+  /** M08: server-authoritative Reward Guard hooks (wired by MatchRuntime). */
+  startRewardGuard?: (tankId: TankId, source: 'levelUp' | 'relic') => void;
+  clearRewardGuard?: (tankId: TankId) => void;
   enemies: EnemySystem;
   pickups: PickupSystem;
   drops: DropTableResolver;

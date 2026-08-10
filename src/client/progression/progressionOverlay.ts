@@ -1,5 +1,6 @@
 import type { MatchState } from '../../shared/types';
 import type { ProgressionInputFrame } from '../input';
+import type { ProgressionSelectionState } from '../../shared/progression/progressionTypes';
 import { RewardRevealDirector } from './rewardRevealDirector';
 import { RewardRevealView, type ProgressionRole } from './rewardRevealView';
 import { rewardTickTimes } from './rewardReelAnimator';
@@ -35,6 +36,14 @@ export class ProgressionOverlay {
   private lastTickIndex = 0;
   private lastLockedCards = 0;
   private lastRelicFinalVisible = false;
+  private latestLocalOffer: ProgressionSelectionState | null = null;
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (!this.latestState) return;
+    const active = this.resolveActive(this.latestState, this.latestLocalOffer);
+    if (!active || active.kind !== 'upgrade') return;
+    const index = ['Digit1', 'Digit2', 'Digit3'].indexOf(event.code);
+    if (index >= 0) this.chooseUpgrade(index);
+  };
 
   constructor(container: HTMLElement, private readonly cb: ProgressionOverlayCallbacks) {
     this.view = new RewardRevealView(container, {
@@ -42,17 +51,30 @@ export class ProgressionOverlay {
       continueRelic: () => this.continueRelic(),
       relicInfo: cb.relicInfo,
     });
+    window.addEventListener('keydown', this.onKeyDown);
   }
 
-  update(state: MatchState, role: ProgressionRole, nowMs: number): void {
+  private resolveActive(
+    state: MatchState,
+    localOffer: ProgressionSelectionState | null,
+  ): ProgressionSelectionState | null {
+    const candidate = localOffer ?? state.teamProgression.activeSelection;
+    if (!candidate || candidate.resolved) return null;
+    if (candidate.kind === 'upgrade') return candidate;
+    return state.matchFlow === 'relicSelection' ? candidate : null;
+  }
+
+  update(
+    state: MatchState,
+    role: ProgressionRole,
+    nowMs: number,
+    localOffer?: ProgressionSelectionState | null,
+  ): void {
     this.latestState = state;
+    this.latestLocalOffer = localOffer ?? null;
     this.latestRole = role;
     this.nowMs = nowMs;
-    const selection = state.teamProgression.activeSelection;
-    const active = selection && !selection.resolved && (
-      (selection.kind === 'upgrade' && state.matchFlow === 'upgradeSelection') ||
-      (selection.kind === 'relic' && state.matchFlow === 'relicSelection')
-    ) ? selection : null;
+    const active = this.resolveActive(state, this.latestLocalOffer);
     this.timeline = this.director.sync(active, nowMs);
     if (!active) {
       if (nowMs >= this.exitUntilMs) this.view.hide();
@@ -210,6 +232,7 @@ export class ProgressionOverlay {
   }
 
   dispose(): void {
+    window.removeEventListener('keydown', this.onKeyDown);
     this.view.dispose();
   }
 }

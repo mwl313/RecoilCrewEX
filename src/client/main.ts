@@ -591,6 +591,7 @@ net.onMessage = (msg) => {
           msg.movementRulesRevision === undefined ? undefined : Number(msg.movementRulesRevision),
         movement: msg.movement as MovementRulesBlock | undefined,
         sectors,
+        localOffer: msg.localOffer as never,
       });
       break;
     }
@@ -836,6 +837,7 @@ async function startOnline(
   game.startOnline(r);
   game.setTankId(localTankId);
   game.setStation(localStation);
+  game.setPlayerId(localPlayerId);
   hud.setGameScreen(true);
   hud.setTheme(r);
   inGame = true;

@@ -11,6 +11,7 @@
  */
 import type { PlayerAssignment, PlayerId, TankControlMode, TankId } from './ownership';
 import type { TankState, TurretState } from '../types';
+import type { PlayerUpgradeSelection } from '../progression/progressionTypes';
 
 /** Tank-scoped relic inventory (fully owned per tank from M09 onward). */
 export interface TankRelicState {
@@ -57,6 +58,8 @@ export interface PlayerProgressionState {
   totalXpCollected: number;
   pendingLevelUps: number;
   levelUpOffersCompleted: number;
+  /** M08: live personal upgrade offer (never pauses the match). */
+  activeUpgradeSelection?: PlayerUpgradeSelection;
   upgradeSummary: Array<{ statId: string; additiveTotal: number; multiplierProduct: number; effectCount: number }>;
 }
 

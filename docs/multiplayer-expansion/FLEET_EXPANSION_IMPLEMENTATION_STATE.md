@@ -14,9 +14,9 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M07 — Personal kill attribution and XP (COMPLETE, commit pending)
+- **Current milestone:** M08 — Live personal upgrades (COMPLETE, commit pending)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (see report for ending SHA)
+- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (see report for ending SHA)
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -34,7 +34,8 @@ the authoritative engineering methodology is
 | M06 Multiple Split-control tanks | COMPLETE (commit pending) | all valid 1–4 player compositions launch and control correctly |
 | M06 Multiple Split-control tanks | COMPLETE (`ad4c70c`) | all valid 1–4 player compositions launch and control correctly |
 | M07 Personal kill attribution and XP | COMPLETE (commit pending) | killer receives XP; no other player receives/steals it |
-| M08 Live personal upgrades | NOT STARTED | four players may select independently while battle continues |
+| M07 Personal kill attribution and XP | COMPLETE (`ad1997d`) | killer receives XP; no other player receives/steals it |
+| M08 Live personal upgrades | COMPLETE (commit pending) | four players may select independently while battle continues |
 | M09 Tank-owned relics | NOT STARTED | different tanks can develop different relic builds |
 | M10 Tank archetypes | NOT STARTED | multiple balanced selectable tanks |
 | M11 Balance, UI, soak, release hardening | NOT STARTED | all acceptance configurations validated; final report |
@@ -172,6 +173,10 @@ implementation report.
 - M07: `tests/progression08/*`, `tests/pickups/xpShardLifecycle.test.ts`,
   and `tests/monsterStage.test.ts` were updated to the authoritative
   personal-XP semantics (attribution-carrying kills, personal counters).
+- M08: simulation never pauses for personal upgrade selection; the old
+  team offer/pause tests (`pauseFlow`, `upgradeSelection`,
+  `progressionFlowQueue`, `teamExperience`, `xpGrantRouting`) were updated
+  to the live non-pausing semantics (documented intended change).
 
 ## Protocol and migration status
 
@@ -251,6 +256,22 @@ implementation report.
   - HUD presents the local player's level/XP;
   - reconnect restores personal progression because it lives in the
     replicated `fleet.players[]` state.
+- M08 implemented live personal upgrades:
+  - per-player `activeUpgradeSelection` with independently generated offers
+    (role/station pools) and independent deadlines;
+  - the shared match never pauses: tank/enemy/stage simulation and every
+    player's controls continue during selection;
+  - `1/2/3` hotkeys select through the overlay while pointer lock stays
+    active (input context remains `gameplay`);
+  - deterministic per-player auto-pick on the bounded deadline
+    (`matchId + playerId + offerId`);
+  - player-scoped modifier sources (`playerUpgrade:<playerId>:<offerId>`);
+  - Reward Guard: short (2s level-up / 2.5s relic), server-authoritative,
+    tank-scoped, non-stacking, non-extending, rearm-limited (7s), and
+    damage-blocking while active;
+  - `selectUpgrade` carries an explicit `playerId`; legacy role-based
+    selection still routes to the matching player's offer (single-player
+    mirror retained for the classic overlay/tests).
 
 ## Tests run and latest results
 
@@ -299,6 +320,12 @@ implementation report.
 - M07: `npm run build` — PASS.
 - M07: progression browser gate — level-up, relic, world-chest, and
   multiplayer world-chest specs PASS (4/4).
+- M08: `npm test` — 207/206 files pass; 1608/1617 tests pass (same 9
+  pre-existing failures; no new failures).
+- M08: `npm run build` — PASS.
+- M08: browser gates — live level-up (digit select, pointer lock retained),
+  multiplayer selection, reconnect, relic, fleet-lobby, two-solo, and lobby
+  seat specs PASS.
 
 ## Browser/manual qualification performed
 
@@ -313,12 +340,12 @@ implementation report.
 
 ## Next exact task
 
-M08 — Live personal upgrades:
-move upgrade offers/modifiers from the team projection to per-player
-progression with independent offer generation, non-pausing live right-side
-selection (`1/2/3`, pointer lock retained), deterministic timeout/auto-pick,
-per-player/station/tank modifier scoping, and the bounded server-authoritative
-Reward Guard.
+M09 — Tank-owned relics:
+migrate relic ownership from match/team scope to tank scope with atomic chest
+claims by TankId, per-tank inventories/stacks/non-stackable eligibility,
+tank-scoped triggers and one-shot state, correct Split Control benefit
+behavior, live non-pausing roll/reveal, Reward Guard integration, and a full
+relic-scope audit.
 
 ## Authoritative files
 

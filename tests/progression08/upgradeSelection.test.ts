@@ -1,19 +1,19 @@
 ﻿import { describe, expect, it } from 'vitest';
 import { makeMatch, step } from './helpers';
 
-describe('authoritative upgrade selection and pause (progression08)', () => {
-  it('gameplay pauses during selection and resumes after single selection', () => {
+describe('authoritative live upgrade selection (M08 no pause)', () => {
+  it('gameplay continues during selection and resolves after single selection', () => {
     const m = makeMatch();
     m.systems.progression.addXp(20);
     expect(m.state.matchFlow).toBe('upgradeSelection');
-    const timeAtPause = m.state.time;
+    const timeAtStart = m.state.time;
     step(m, 30);
-    expect(m.state.time).toBe(timeAtPause);
+    expect(m.state.time).toBeGreaterThan(timeAtStart);
     const active = m.state.teamProgression.activeSelection!;
     m.submitProgressionSelection('single', active.offerId, 1);
     expect(m.state.matchFlow).toBe('playing');
     step(m, 5);
-    expect(m.state.time).toBeGreaterThan(timeAtPause);
+    expect(m.state.time).toBeGreaterThan(timeAtStart + 1);
   });
 
   it('invalid role/index/offer are rejected; selection applies once', () => {
@@ -35,13 +35,12 @@ describe('authoritative upgrade selection and pause (progression08)', () => {
     expect(m.state.matchFlow).toBe('playing');
   });
 
-  it('inputs do not leak across the pause', () => {
+  it('gameplay inputs apply during the live offer', () => {
     const m = makeMatch();
     m.systems.progression.addXp(20);
     m.setDriverInput({ throttle: 1, steer: 0, dashPressed: false, jumpPressed: false });
-    const vx = m.state.tank.vx;
     step(m, 5);
-    expect(m.state.tank.vx).toBe(vx);
+    expect(Math.hypot(m.state.tank.vx, m.state.tank.vz)).toBeGreaterThan(0);
   });
 
   it('level cards create independent multiply modifiers', () => {

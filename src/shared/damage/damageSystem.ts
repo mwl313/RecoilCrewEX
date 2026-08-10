@@ -94,6 +94,12 @@ export class DamageSystem {
   ): DamageResult {
     const s = this.ctx.state;
     const t = tankId !== undefined ? tankBodyById(this.ctx, tankId) : s.tank;
+    // M08 Reward Guard: bounded tank-scoped immunity while a reward first
+    // appears; never stacks or extends, always expires.
+    const entity = this.ctx.state.fleet.tanks.find((e) => e.body === t);
+    if (entity?.rewardGuard.active) {
+      return { applied: false, killed: false, amount: 0, targetId: 'tank' };
+    }
     if (t.deadT > 0 || t.shieldedT > 0) return { applied: false, killed: false, amount: 0, targetId: 'tank' };
     const modified = this.ctx.progression?.modifyTankDamage(amount, source) ?? amount;
     if (modified <= 0) return { applied: false, killed: false, amount: 0, targetId: 'tank' };

@@ -91,7 +91,13 @@ export class TankRuntime {
   }
 
   setDriverInput(input: DriverInput, seq?: number) {
-    if (this.ctx.progression.isEnabled && this.ctx.state.matchFlow !== 'playing') return;
+    if (
+      this.ctx.progression.isEnabled &&
+      this.ctx.state.matchFlow !== 'playing' &&
+      this.ctx.state.matchFlow !== 'upgradeSelection'
+    ) {
+      return;
+    }
     if (seq !== undefined && seq > this.ctx.opState.lastDriverInputSeq) {
       this.ctx.opState.lastDriverInputSeq = seq;
       recordOp(this.ctx.opState, 'd', seq);
@@ -109,7 +115,13 @@ export class TankRuntime {
   }
 
   setGunnerInput(input: GunnerInput, seq?: number) {
-    if (this.ctx.progression.isEnabled && this.ctx.state.matchFlow !== 'playing') return;
+    if (
+      this.ctx.progression.isEnabled &&
+      this.ctx.state.matchFlow !== 'playing' &&
+      this.ctx.state.matchFlow !== 'upgradeSelection'
+    ) {
+      return;
+    }
     if (seq !== undefined && seq > this.ctx.opState.lastGunnerInputSeq) {
       this.ctx.opState.lastGunnerInputSeq = seq;
     }
@@ -125,7 +137,11 @@ export class TankRuntime {
     seq?: number,
     aim?: { aimYaw?: number; aimPitch?: number },
   ): { accepted: boolean; reason?: string } {
-    if (this.ctx.progression.isEnabled && this.ctx.state.matchFlow !== 'playing') {
+    if (
+      this.ctx.progression.isEnabled &&
+      this.ctx.state.matchFlow !== 'playing' &&
+      this.ctx.state.matchFlow !== 'upgradeSelection'
+    ) {
       return { accepted: false, reason: 'paused' };
     }
     const t = this.entity.body;

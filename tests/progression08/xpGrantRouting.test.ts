@@ -60,7 +60,7 @@ describe('unified XP grant routing (progression08 hardening)', () => {
     const before = personal(m).totalXpCollected;
     killEnemy(m, leader.id, 'cannon');
     expect(personal(m).totalXpCollected).toBeGreaterThan(before);
-    expect(m.state.teamProgression.pendingLevelUps).toBeGreaterThan(0);
+    expect(m.state.teamProgression.pendingLevelUps).toBe(0); // live offer consumed it
     expect(m.state.matchFlow).toBe('upgradeSelection');
     expect(m.state.teamProgression.activeSelection?.kind).toBe('upgrade');
     expect(m.systems.progression.telemetry.xpCollectedPerMinute).toBeGreaterThan(0);
@@ -83,8 +83,8 @@ describe('unified XP grant routing (progression08 hardening)', () => {
     const { m, leader } = leaderMatch('leader-multi');
     killEnemy(m, leader.id, 'cannon');
     // elite 40 × single-player multiplier 2 = 80 XP → crosses 20 and 45.
-    expect(personal(m).pendingLevelUps).toBe(1); // one promoted to the offer
-    expect(m.state.teamProgression.pendingLevelUps).toBe(1);
+    expect(personal(m).pendingLevelUps).toBe(1); // one consumed by the offer
+    expect(m.state.teamProgression.pendingLevelUps).toBe(0);
     expect(m.state.matchFlow).toBe('upgradeSelection');
     resolveAllOffers(m);
     expect(m.state.teamProgression.pendingLevelUps).toBe(0);
@@ -100,7 +100,7 @@ describe('unified XP grant routing (progression08 hardening)', () => {
     m.checkProgressionTimeout(Date.now() + 60_000);
     expect(m.state.matchFlow).toBe('clear');
     expect(m.state.teamProgression.activeSelection).toBeNull();
-    expect(m.state.teamProgression.pendingLevelUps).toBeGreaterThanOrEqual(0);
+    expect(m.state.teamProgression.pendingLevelUps).toBe(0);
   });
 
   it('terminal state prevents a new selection even when XP would cross a threshold', () => {

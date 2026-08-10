@@ -335,6 +335,14 @@ export class MatchRuntime {
         }
       },
     });
+    this.systems.startRewardGuard = (tankId, source) => this.startRewardGuard(tankId, source);
+    this.systems.clearRewardGuard = (tankId) => {
+      const entity = this.getFleetTank(tankId);
+      if (entity) {
+        entity.rewardGuard.active = false;
+        entity.rewardGuard.source = null;
+      }
+    };
     this.eventBus.subscribe('entity.killed', (payload) => this.onEntityKilled(payload as EntityKilledEvent));
     // Starter enemies come from the spawn director definition (content).
     for (const spawn of this.rules.spawnDirector.initialSpawns) {
@@ -433,7 +441,13 @@ export class MatchRuntime {
     owner?: { playerId?: PlayerId },
     tankId?: TankId,
   ) {
-    if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') return;
+    if (
+      this.systems.progression.isEnabled &&
+      this.state.matchFlow !== 'playing' &&
+      this.state.matchFlow !== 'upgradeSelection'
+    ) {
+      return;
+    }
     const target = tankId !== undefined
       ? this.fleetSystem.getTank(tankId)
       : this.fleetSystem.primary();
@@ -454,7 +468,13 @@ export class MatchRuntime {
     owner?: { playerId?: PlayerId },
     tankId?: TankId,
   ) {
-    if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') return;
+    if (
+      this.systems.progression.isEnabled &&
+      this.state.matchFlow !== 'playing' &&
+      this.state.matchFlow !== 'upgradeSelection'
+    ) {
+      return;
+    }
     const target = tankId !== undefined
       ? this.fleetSystem.getTank(tankId)
       : this.fleetSystem.primary();
@@ -480,7 +500,11 @@ export class MatchRuntime {
     owner?: { playerId?: PlayerId },
     tankId?: TankId,
   ): { accepted: boolean; reason?: string } {
-    if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') {
+    if (
+      this.systems.progression.isEnabled &&
+      this.state.matchFlow !== 'playing' &&
+      this.state.matchFlow !== 'upgradeSelection'
+    ) {
       return { accepted: false, reason: 'paused' };
     }
     const target = tankId !== undefined
@@ -558,16 +582,16 @@ export class MatchRuntime {
     // are skipped entirely; the wall-clock selection timeout drives resume.
     if (
       this.systems.progression.isEnabled &&
-      (this.state.matchFlow === 'upgradeSelection' || this.state.matchFlow === 'relicOpening' || this.state.matchFlow === 'relicSelection')
+      (this.state.matchFlow === 'relicOpening' || this.state.matchFlow === 'relicSelection')
     ) {
-      // Reward input is a hard ownership boundary. Clearing here prevents a
-      // held MG/charge/driver edge from surviving the pause and firing on the
-      // first resumed simulation tick, including stale network frames.
+      // Relic flows still gate simulation until M09; personal upgrade
+      // selection is live and never pauses the shared match (M08).
       this.clearInputs();
       return;
     }
     const dt = this.systems.round.advance(dtRaw);
     if (dt === 0) return;
+    this.updateRewardGuards();
     this.simTick++;
     this.systems.simTick = this.simTick;
     const s = this.state;
@@ -628,6 +652,15 @@ export class MatchRuntime {
     return this.systems.progression.submitSelection(role, offerId, cardIndex);
   }
 
+  /** M08: resolve a named player's live offer. */
+  submitPlayerProgressionSelection(
+    playerId: string,
+    offerId: string,
+    cardIndex: number,
+  ): { accepted: boolean; reason?: string } {
+    return this.systems.progression.submitPlayerSelection(playerId, offerId, cardIndex);
+  }
+
   openProgressionChest(chestId: number, nowMs: number) {
     return this.systems.progression.openChest(chestId, nowMs);
   }
@@ -651,6 +684,38 @@ export class MatchRuntime {
 
   damageTank(amount: number, source: string, tankId?: TankId) {
     this.systems.damage.applyTank(amount, source as DamageSource, undefined, {}, tankId);
+  }
+
+  /**
+   * M08 Reward Guard: short, server-authoritative, tank-scoped protection
+   * while a reward first appears. Non-stacking, non-extending, and limited
+   * by a tank-level rearm window.
+   */
+  startRewardGuard(tankId: TankId, source: 'levelUp' | 'relic'): void {
+    const entity = this.getFleetTank(tankId);
+    if (!entity) return;
+    const guard = entity.rewardGuard;
+    if (guard.active) return; // no stacking/extension
+    const now = this.state.time;
+    if (now < guard.rearmAt) return; // rearm window
+    const duration = source === 'relic' ? 2.5 : 2.0;
+    guard.active = true;
+    guard.startedAt = now;
+    guard.expiresAt = now + duration;
+    guard.rearmAt = now + 7;
+    guard.source = source;
+  }
+
+  /** Sim-time guard expiry check (called each step). */
+  updateRewardGuards(): void {
+    const now = this.state.time;
+    for (const entity of this.state.fleet.tanks) {
+      const guard = entity.rewardGuard;
+      if (guard.active && now >= guard.expiresAt) {
+        guard.active = false;
+        guard.source = null;
+      }
+    }
   }
 
   // -------------------------------------------------------------- enemies

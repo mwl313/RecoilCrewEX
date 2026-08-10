@@ -155,6 +155,14 @@ export class Match {
     return this.runtime.submitProgressionSelection(role, offerId, cardIndex);
   }
 
+  submitPlayerProgressionSelection(
+    playerId: string,
+    offerId: string,
+    cardIndex: number,
+  ): { accepted: boolean; reason?: string } {
+    return this.runtime.submitPlayerProgressionSelection(playerId, offerId, cardIndex);
+  }
+
   openProgressionChest(chestId: number, nowMs: number) {
     return this.runtime.openProgressionChest(chestId, nowMs);
   }

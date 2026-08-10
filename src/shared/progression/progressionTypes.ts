@@ -48,6 +48,18 @@ export interface UpgradeCard {
   rolledEffects: RolledUpgradeEffect[];
 }
 
+/** M08: one player's live upgrade offer (non-pausing). */
+export interface PlayerUpgradeSelection {
+  offerId: string;
+  level: number;
+  role: 'driver' | 'gunner' | 'solo';
+  cards: UpgradeCard[];
+  expiresAtWallMs: number;
+  offerStartedAtWallMs: number;
+  resolved: boolean;
+  selectedIndex: number | null;
+}
+
 export interface ProgressionSelectionState {
   offerId: string;
   kind: 'upgrade' | 'relic';

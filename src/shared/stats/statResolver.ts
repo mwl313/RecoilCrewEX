@@ -80,6 +80,11 @@ export class StatResolver {
     for (const stat of affected) this.invalidate(stat);
   }
 
+  /** Source identifiers of all installed modifiers (diagnostics/tests). */
+  modifierSources(): string[] {
+    return [...new Set(this.modifiers.map((m) => m.source))];
+  }
+
   clearModifiers(): void {
     const affected = new Set(this.modifiers.map((m) => m.stat));
     this.modifiers.length = 0;

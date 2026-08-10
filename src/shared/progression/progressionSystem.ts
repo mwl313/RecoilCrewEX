@@ -2,6 +2,7 @@ import type { MatchRules } from '../rules/matchRules';
 import type { SystemContext } from '../sim/systems/systemContext';
 import type { EnemyState, MatchState } from '../types';
 import type { ProgressionRewardEvent, ProgressionSelectionState, ProgressionXpSource, RelicRewardOffer, RelicRollResult, TreasureChestSource, TreasureChestState, UpgradeCard } from './progressionTypes';
+import type { PlayerUpgradeSelection } from './progressionTypes';
 import type { SelectionRole } from './upgradeSelectionController';
 import { ProgressionRng } from './progressionRng';
 import { TeamExperienceSystem } from './teamExperienceSystem';
@@ -268,46 +269,158 @@ export class ProgressionSystem {
   tryStartLevelUp(nowMs: number): boolean {
     const s = this.ctx.state;
     if (!this.isEnabled || s.matchFlow !== 'playing' || s.phase !== 'running') return false;
-    if (s.teamProgression.pendingLevelUps <= 0) {
-      // M07 bridge: personal level-ups flow through the existing offer UI
-      // one at a time. The team counter is a compatibility projection.
-      const levelingPlayer = s.fleet.players.find((p) => p.progression.pendingLevelUps > 0);
-      if (!levelingPlayer) return false;
-      levelingPlayer.progression.pendingLevelUps--;
-      s.teamProgression.pendingLevelUps = 1;
-      s.teamProgression.level = levelingPlayer.progression.level;
-    }
+    // M08: level-ups belong to players; the team mirror is a compatibility
+    // projection used by the primary player's offer.
+    const levelingPlayer = s.fleet.players.find(
+      (p) =>
+        p.progression.pendingLevelUps > 0 &&
+        (!p.progression.activeUpgradeSelection ||
+          p.progression.activeUpgradeSelection.resolved),
+    );
+    if (!levelingPlayer) return false;
+    return this.startPlayerUpgradeOffer(levelingPlayer, nowMs);
+  }
+
+  /**
+   * M08: start one live personal upgrade offer. Simulation never pauses.
+   */
+  private startPlayerUpgradeOffer(
+    player: MatchState['fleet']['players'][number],
+    nowMs: number,
+  ): boolean {
+    const s = this.ctx.state;
+    if (player.progression.pendingLevelUps <= 0) return false;
+    player.progression.pendingLevelUps--;
+    const station = player.assignment.station;
+    const role = station === 'solo' ? 'solo' : station;
     const policy = this.modePolicy();
     const rules = this.ctx.rules;
-    const roleSeparated = policy?.levelUpSelection === 'roleSeparated';
     const categories = [...rules.upgradeCategories.values()];
     const ctx = {
-      rarityRoll: this.rng.stream('progression.upgradeOffer'),
-      valueRoll: this.rng.stream('progression.upgradeValue'),
-      categoryRoll: this.rng.stream('progression.upgradeCategory'),
-      isFirstOffer: s.teamProgression.levelUpOffersCompleted === 0,
+      rarityRoll: this.rng.stream(`progression.upgradeOffer.${player.playerId}`),
+      valueRoll: this.rng.stream(`progression.upgradeValue.${player.playerId}`),
+      categoryRoll: this.rng.stream(`progression.upgradeCategory.${player.playerId}`),
+      isFirstOffer: player.progression.levelUpOffersCompleted === 0,
       firstExperience: rules.upgradeFirstExperienceContent!,
       rarityTable: rules.upgradeRarityTableContent!,
       categories,
     };
-    const driverOffer = generateUpgradeOffer({ ...ctx, role: 'driver' });
-    const gunnerOffer = generateUpgradeOffer({ ...ctx, role: 'gunner' });
-    const singleOffer = generateUpgradeOffer({ ...ctx, role: 'single' });
-    const offerId = `offer-${s.teamProgression.levelUpOffersCompleted + 1}-${s.teamProgression.pendingLevelUps}`;
-    s.teamProgression.activeSelection = {
+    const cards = generateUpgradeOffer({
+      ...ctx,
+      role: role === 'solo' ? 'single' : role,
+    });
+    const offerId = `p-offer-${player.playerId}-${player.progression.levelUpOffersCompleted + 1}`;
+    const selection: PlayerUpgradeSelection = {
       offerId,
-      kind: 'upgrade',
-      level: s.teamProgression.level,
-      expiresAtWallMs: nowMs + (policy?.selectionTimeoutSeconds ?? 10) * 1000,
+      level: player.progression.level,
+      role,
+      cards,
+      expiresAtWallMs: nowMs + (policy?.selectionTimeoutSeconds ?? 8) * 1000,
       offerStartedAtWallMs: nowMs,
-      driverOffer: roleSeparated ? driverOffer : undefined,
-      gunnerOffer: roleSeparated ? gunnerOffer : undefined,
-      singlePlayerOffer: roleSeparated ? undefined : singleOffer,
       resolved: false,
+      selectedIndex: null,
     };
-    s.matchFlow = 'upgradeSelection';
-    this.ctx.eventBus.emit('progressionEvent', { type: 'upgradeOfferStarted', offerId });
+    player.progression.activeUpgradeSelection = selection;
+    this.ctx.startRewardGuard?.(player.assignment.tankId, 'levelUp');
+    this.ctx.eventBus.emit('progressionEvent', {
+      type: 'upgradeOfferStarted',
+      offerId,
+      playerId: player.playerId,
+    });
+    // Primary-player compatibility mirror keeps the classic single-player
+    // presentation/tests working while per-player offers become live.
+    if (s.fleet.players[0]?.playerId === player.playerId) {
+      s.teamProgression.activeSelection = {
+        offerId,
+        kind: 'upgrade',
+        level: selection.level,
+        expiresAtWallMs: selection.expiresAtWallMs,
+        offerStartedAtWallMs: nowMs,
+        singlePlayerOffer: role === 'solo' ? cards : undefined,
+        driverOffer: role === 'driver' ? cards : undefined,
+        gunnerOffer: role === 'gunner' ? cards : undefined,
+        resolved: false,
+      };
+      s.matchFlow = 'upgradeSelection';
+    }
     return true;
+  }
+
+  /** M08: resolve one player's live offer by card index. */
+  submitPlayerSelection(
+    playerId: string,
+    offerId: string,
+    cardIndex: number,
+  ): { accepted: boolean; reason?: string } {
+    const s = this.ctx.state;
+    const player = s.fleet.players.find((p) => p.playerId === playerId);
+    if (!player) return { accepted: false, reason: 'no_player' };
+    const selection = player.progression.activeUpgradeSelection;
+    if (!selection || selection.resolved || selection.offerId !== offerId) {
+      return { accepted: false, reason: 'no_active_offer' };
+    }
+    if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= selection.cards.length) {
+      return { accepted: false, reason: 'invalid_index' };
+    }
+    this.resolvePlayerOffer(player, cardIndex, Date.now());
+    return { accepted: true };
+  }
+
+  private resolvePlayerOffer(
+    player: MatchState['fleet']['players'][number],
+    cardIndex: number,
+    nowMs: number,
+  ): void {
+    const s = this.ctx.state;
+    const selection = player.progression.activeUpgradeSelection!;
+    selection.resolved = true;
+    selection.selectedIndex = cardIndex;
+    const card = selection.cards[cardIndex];
+    const maxIntegrityBefore = this.ctx.rules.resolver.resolve('tank.maxIntegrity');
+    applyUpgradeCard(
+      this.ctx.rules,
+      selection.offerId,
+      card,
+      this.telemetry,
+      player.progression.upgradeSummary,
+      player.playerId,
+    );
+    const maxIntegrityAfter = this.ctx.rules.resolver.resolve('tank.maxIntegrity');
+    applyMaxIntegrityRewardRepair(this.ctx, maxIntegrityBefore, maxIntegrityAfter);
+    player.progression.levelUpOffersCompleted++;
+    player.progression.activeUpgradeSelection = undefined;
+    this.ctx.clearRewardGuard?.(player.assignment.tankId);
+    this.ctx.eventBus.emit('progressionEvent', {
+      type: 'upgradeOfferResolved',
+      offerId: selection.offerId,
+      playerId: player.playerId,
+    });
+    // Clear the primary mirror.
+    if (s.fleet.players[0]?.playerId === player.playerId) {
+      s.teamProgression.activeSelection = null;
+      s.matchFlow = 'playing';
+    }
+    this.advanceProgressionFlow(nowMs);
+  }
+
+  /** M08: bounded live deadlines per player with deterministic auto-pick. */
+  private checkPlayerSelectionTimeouts(nowMs: number): boolean {
+    const s = this.ctx.state;
+    if (s.matchFlow === 'clear' || s.matchFlow === 'gameOver' || s.phase === 'results') {
+      return false;
+    }
+    let resolvedAny = false;
+    for (const player of s.fleet.players) {
+      const selection = player.progression.activeUpgradeSelection;
+      if (!selection || selection.resolved) continue;
+      if (nowMs < selection.expiresAtWallMs) continue;
+      const autoIndex =
+        hash32(s.matchId, `${player.playerId}:${selection.offerId}`) %
+        selection.cards.length;
+      this.resolvePlayerOffer(player, autoIndex, nowMs);
+      resolvedAny = true;
+    }
+    return resolvedAny;
   }
 
   submitSelection(role: SelectionRole, offerId: string, cardIndex: number): { accepted: boolean; reason?: string } {
@@ -320,16 +433,37 @@ export class ProgressionSystem {
     if (!active || active.kind !== 'upgrade' || s.matchFlow !== 'upgradeSelection') {
       return { accepted: false, reason: 'no_active_offer' };
     }
-    const result = this.selection.submit(active, role, offerId, cardIndex);
-    if (!result.accepted) return result;
-    this.ctx.eventBus.emit('progressionEvent', { type: 'upgradeSelectionSubmitted', offerId, role, cardIndex });
-    if (this.selection.isComplete(active)) this.resolveLevelUp();
+    // M08 compatibility: route legacy role-based selection to the matching
+    // player's live personal offer.
+    const station = role === 'single' ? 'solo' : role;
+    const player = s.fleet.players.find((p) => {
+      const sel = p.progression.activeUpgradeSelection;
+      return sel && !sel.resolved && sel.offerId === offerId && sel.role === station;
+    });
+    if (!player?.progression.activeUpgradeSelection) {
+      return { accepted: false, reason: 'no_active_offer' };
+    }
+    const result = this.submitPlayerSelection(
+      player.playerId,
+      player.progression.activeUpgradeSelection.offerId,
+      cardIndex,
+    );
+    if (result.accepted) {
+      this.ctx.eventBus.emit('progressionEvent', {
+        type: 'upgradeSelectionSubmitted',
+        offerId,
+        role,
+        cardIndex,
+        playerId: player.playerId,
+      });
+    }
     return result;
   }
 
   checkSelectionTimeout(nowMs: number): boolean {
     const s = this.ctx.state;
     if (!this.isEnabled) return false;
+    if (this.checkPlayerSelectionTimeouts(nowMs)) return true;
     if (s.matchFlow === 'clear' || s.matchFlow === 'gameOver' || s.phase === 'results') {
       this.captureTerminalChestTelemetry();
       // Terminal wins: cancel unshown presentation and queued reveals; a
@@ -408,6 +542,23 @@ export class ProgressionSystem {
       s.teamProgression.pendingRelicResults = [];
       return;
     }
+    // M08: start live offers for every pending player first; the primary
+    // player's offer mirror must not gate other players' offers.
+    for (const player of s.fleet.players) {
+      // Relic flows keep priority until M09 makes them live too; upgrades
+      // never overwrite an active relic reveal.
+      if (s.teamProgression.activeSelection?.kind === 'relic' &&
+          !s.teamProgression.activeSelection.resolved) {
+        break;
+      }
+      if (
+        player.progression.pendingLevelUps > 0 &&
+        (!player.progression.activeUpgradeSelection ||
+          player.progression.activeUpgradeSelection.resolved)
+      ) {
+        this.startPlayerUpgradeOffer(player, nowMs);
+      }
+    }
     const active = s.teamProgression.activeSelection;
     if (active && !active.resolved) return;
     s.teamProgression.activeSelection = null;
@@ -416,12 +567,6 @@ export class ProgressionSystem {
       const next = s.teamProgression.pendingRelicResults.shift()!;
       this.beginRelicReveal(next, nowMs, undefined, undefined);
       return;
-    }
-    if (
-      s.teamProgression.pendingLevelUps > 0 ||
-      s.fleet.players.some((p) => p.progression.pendingLevelUps > 0)
-    ) {
-      this.tryStartLevelUp(nowMs);
     }
   }
 
