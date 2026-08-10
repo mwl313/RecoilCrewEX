@@ -132,6 +132,7 @@ export class Hud {
         onVacateStation: () => this.handlers.onLobbyVacateStation?.(),
         onRequestStationSwap: (tankId, station) => this.handlers.onLobbyRequestStationSwap?.(tankId, station),
         onResolveStationSwap: (requestId, accept) => this.handlers.onLobbyResolveStationSwap?.(requestId, accept),
+        onSetArchetype: (tankId, archetypeId) => this.handlers.onLobbySetArchetype?.(tankId, archetypeId),
         onReadyToggle: () => this.handlers.onLobbyReadyToggle?.(),
         onSendChat: (text) => this.handlers.onLobbyChatSend?.(text),
         onLeave: () => this.handlers.onLeave?.(),

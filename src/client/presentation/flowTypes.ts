@@ -27,6 +27,7 @@ export interface AppFlowHandlers {
   onLobbyVacateStation(): void;
   onLobbyRequestStationSwap(tankId: number, station: string): void;
   onLobbyResolveStationSwap(requestId: number, accept: boolean): void;
+  onLobbySetArchetype(tankId: number, archetypeId: string): void;
   onLobbyReadyToggle(): void;
   onLobbyChatSend(text: string): void;
   onCopyRoomCode(code: string): void;

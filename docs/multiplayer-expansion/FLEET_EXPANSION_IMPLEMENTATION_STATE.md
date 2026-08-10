@@ -14,9 +14,9 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M09 — Tank-owned relics (COMPLETE, commit pending)
+- **Current milestone:** M10 — Tank archetypes and selection (COMPLETE, commit pending)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (see report for ending SHA)
+- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (see report for ending SHA)
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -38,7 +38,8 @@ the authoritative engineering methodology is
 | M08 Live personal upgrades | COMPLETE (commit pending) | four players may select independently while battle continues |
 | M08 Live personal upgrades | COMPLETE (`000157e`) | four players may select independently while battle continues |
 | M09 Tank-owned relics | COMPLETE (commit pending) | different tanks can develop different relic builds |
-| M10 Tank archetypes | NOT STARTED | multiple balanced selectable tanks |
+| M09 Tank-owned relics | COMPLETE (`64f457f`) | different tanks can develop different relic builds |
+| M10 Tank archetypes | COMPLETE (commit pending) | multiple balanced selectable tanks |
 | M11 Balance, UI, soak, release hardening | NOT STARTED | all acceptance configurations validated; final report |
 
 ## Baseline audit (M00)
@@ -181,6 +182,9 @@ implementation report.
 - M09: relic ownership is tank-scoped; legacy team relic state is a
   documented primary-tank mirror; relic reveal no longer pauses the match
   (tests updated accordingly).
+- M10: archetype factors are a per-tank resolution layer (never global
+  resolver modifiers), so different archetypes coexist without
+  cross-tank contamination.
 
 ## Protocol and migration status
 
@@ -289,6 +293,18 @@ implementation report.
   - Reward Guard starts on chest claim (2.5s relic guard);
   - primary-tank team mirror retained for the classic single-player
     projection/UI until the final relic-effect scope pass (M11).
+- M10 implemented tank archetypes and selection:
+  - `src/shared/fleet/archetypes.ts`: Striker/Scout/Vanguard/Siege sidegrade
+    registry (stats, comparison ratings, equal power ratings, loadout/tank
+    bindings validated against the content pack);
+  - per-tank resolution: `TankRulesRuntime.resolve()` applies archetype
+    factors over the shared resolver; movement blocks and kinematics use
+    per-tank resolved values (real movement/integrity differences);
+  - weapon damage and cannon cooldown factors apply to the firing tank only;
+  - lobby `lobbySetArchetype` with ownership validation (solo player or
+    Driver only; Gunner cannot override; invalid archetypes rejected);
+  - lobby vehicle select UI per owned tank; per-client movement blocks keep
+    client prediction aligned with the local tank's archetype.
 
 ## Tests run and latest results
 
@@ -348,6 +364,11 @@ implementation report.
 - M09: `npm run build` — PASS.
 - M09: relic browser gates — relic, relic-reveal, world-chest, and
   multiplayer world-chest specs PASS (4/4).
+- M10: `npm test` — 210/206 files pass; 1617/1625 tests pass (same
+  pre-existing failures; no new failures).
+- M10: `npm run build` — PASS.
+- M10: browser gates — fleet-lobby with archetype selection, two-solo,
+  lobby seat, live level-up PASS.
 
 ## Browser/manual qualification performed
 
@@ -362,11 +383,15 @@ implementation report.
 
 ## Next exact task
 
-M10 — Tank archetypes and selection:
-add selectable vehicle archetypes (content-driven stats/rigs/loadouts) with
-Solo-player and Split-Driver selection ownership, server validation,
-asset preload by selection, fleet-lobby vehicle presentation, and sidegrade
-balance (no vertical power ladder).
+M11 — Fleet balance, qualification, hardening, and release readiness:
+full-system integration and hardening: audit remaining one-tank singleton
+assumptions, validate every fleet composition, reconnect/rematch, tank
+selection, personal XP/upgrade isolation, tank relic isolation, live rewards
+during combat, Reward Guard exploit resistance, tank destruction/fleet
+defeat, friendly fire, enemy targeting/pressure, per-client horde relevance,
+bandwidth/server tick/browser FPS, leak checks, build/test suites, remove
+obsolete temporary adapters, update state to COMPLETE, write the final
+expansion report, and commit M11.
 
 ## Authoritative files
 

@@ -15,6 +15,7 @@ function callbacks() {
     onVacateStation: () => undefined,
     onRequestStationSwap: () => undefined,
     onResolveStationSwap: () => undefined,
+    onSetArchetype: () => undefined,
     onReadyToggle: () => undefined,
     onSendChat: () => undefined,
     onLeave: () => undefined,

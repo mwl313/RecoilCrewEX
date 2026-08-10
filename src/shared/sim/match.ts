@@ -35,12 +35,13 @@ export class Match {
     world?: ArenaWorld,
     modeId?: string,
     assignments?: PlayerAssignment[],
+    archetypeIds?: Map<TankId, string>,
   ) {
     this.runtime = pack
       ? world
-        ? MatchRuntime.fromContentPackWithWorld(pack, matchId, world, modifier, modeId, assignments)
-        : MatchRuntime.fromContentPack(pack, matchId, modifier, modeId, assignments)
-      : new MatchRuntime(matchId, modifier, undefined, undefined, world, undefined, assignments);
+        ? MatchRuntime.fromContentPackWithWorld(pack, matchId, world, modifier, modeId, assignments, archetypeIds)
+        : MatchRuntime.fromContentPack(pack, matchId, modifier, modeId, assignments, archetypeIds)
+      : new MatchRuntime(matchId, modifier, undefined, undefined, world, undefined, assignments, archetypeIds);
   }
 
   get state(): MatchState {

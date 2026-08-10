@@ -1,5 +1,6 @@
 import type { ClientLobbyState, CrewSeat, LobbyChatMessage } from '../../shared/lobby/lobbyTypes';
 import type { FleetPresetId, FleetTankSlotView } from '../../shared/fleet/lobby';
+import { VEHICLE_ARCHETYPES } from '../../shared/fleet/archetypes';
 import { localization } from '../localization/localizationService';
 import type { LocalizationService } from '../localization/localizationTypes';
 
@@ -12,6 +13,7 @@ export interface LobbyViewCallbacks {
   onVacateStation(): void;
   onRequestStationSwap(tankId: number, station: 'solo' | 'driver' | 'gunner'): void;
   onResolveStationSwap(requestId: number, accept: boolean): void;
+  onSetArchetype(tankId: number, archetypeId: string): void;
   onReadyToggle(): void;
   onSendChat(text: string): void;
   onLeave(): void;
@@ -325,6 +327,23 @@ export class LobbyView {
       stationsHost.appendChild(row);
     }
     card.appendChild(stationsHost);
+    const me = state.players.find((candidate) => candidate.playerId === this.localPlayerId);
+    const ownsSelection =
+      me?.tankId === tank.tankId && (me.station === 'solo' || me.station === 'driver');
+    if (ownsSelection) {
+      const row = el('div', 'lobby-fleet-station lobby-archetype');
+      const label = el('small', 'lobby-fleet-station__role', 'VEHICLE');
+      const select = el('select', 'ui-compact-action lobby-archetype__select');
+      for (const archetype of VEHICLE_ARCHETYPES) {
+        const option = el('option', '', archetype.label);
+        option.value = archetype.id;
+        option.selected = archetype.id === tank.archetypeId;
+        select.appendChild(option);
+      }
+      select.addEventListener('change', () => this.cb.onSetArchetype(tank.tankId, select.value));
+      row.append(label, select);
+      card.appendChild(row);
+    }
     return card;
   }
 

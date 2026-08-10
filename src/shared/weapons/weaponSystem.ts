@@ -2,6 +2,7 @@ import { angleDiff, clamp, lerp, wrapAngle } from '../math';
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { GunnerInput } from '../types';
 import type { TankEntityState } from '../fleet/state';
+import { archetypeFactorFor } from '../fleet/archetypes';
 import { createBuiltinWeaponBehaviors } from './weaponBehaviors';
 import { weaponStat } from './weaponDefinition';
 import type { LoadoutRuntime } from './loadoutRuntime';
@@ -208,6 +209,7 @@ export class WeaponSystem {
     const hasTwinShell = twinShellAdditionalShots > 0;
     tur.cannonCooldown =
       this.ctx.rules.matchConfig.cannonCooldown *
+      archetypeFactorFor(this.entity.archetypeId, 'weapon.cannonCooldown') *
       (hasTwinShell ? this.ctx.progression!.twinShellCooldownMultiplier() : 1);
     slot.state.burstsRemaining = this.ctx.rules.matchConfig.cannonBurst - 1 + twinShellAdditionalShots;
     slot.state.burstT = 0;

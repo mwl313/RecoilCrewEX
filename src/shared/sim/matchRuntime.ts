@@ -58,6 +58,7 @@ import {
 import type { FleetMatchState } from '../fleet/state';
 import { createPlayerProgression, createRewardGuardState, createTankRelicState } from '../fleet/state';
 import { FleetSystem } from '../fleet/fleetSystem';
+import { defaultArchetypeId } from '../fleet/archetypes';
 
 function makeBarrels(world: ArenaWorld): BarrelState[] {
   return world.barrels.map((b) => ({ id: b.id, x: b.x, z: b.z, exploded: false, fuseT: 0, flash: 0, hp: 0 }));
@@ -113,6 +114,7 @@ function initialState(
   world: ArenaWorld,
   tankId: TankId,
   assignments: PlayerAssignment[],
+  archetypeIds?: Map<TankId, string>,
 ): MatchState {
   const tankIds = [...new Set(assignments.map((a) => a.tankId))];
   if (tankIds.length === 0) tankIds.push(tankId);
@@ -132,7 +134,7 @@ function initialState(
     };
     return {
       id,
-      archetypeId: rules.mode?.tank ?? 'tank.default',
+      archetypeId: archetypeIds?.get(id) ?? rules.mode?.tank ?? defaultArchetypeId(),
       controlMode: (
         assignments
           .filter((a) => a.tankId === id)
@@ -275,6 +277,7 @@ export class MatchRuntime {
     world?: ArenaWorld,
     hordeDirector?: ResolvedHordeDirector | null,
     assignments?: PlayerAssignment[],
+    archetypeIds?: Map<TankId, string>,
   ) {
     this.rules = rules ?? MatchRules.fromLegacyConfig(modifier);
     this.world = world ?? createStaticArenaWorld();
@@ -303,6 +306,7 @@ export class MatchRuntime {
       this.world,
       this.ownership.tankId,
       this.assignments,
+      archetypeIds,
     );
     this.eventBus = new GameplayEventBus();
     const monsterRun = this.resolveMonsterRun(matchId);
@@ -384,12 +388,22 @@ export class MatchRuntime {
     modifier: ModifierId = 'none',
     modeId?: string,
     assignments?: PlayerAssignment[],
+    archetypeIds?: Map<TankId, string>,
   ): MatchRuntime {
     const selectedModeId = modeId ?? pack.modeId;
     const definition = new DemoScoreAttackModeDefinition(pack.getMode(selectedModeId), pack);
     const rules = MatchRules.fromContentPack(pack, modifier, selectedModeId);
     const hordeDirector = rules.hordeDirector ? resolveHordeDirector(pack, rules.hordeDirector) : null;
-    return new MatchRuntime(matchId, modifier, rules, definition, undefined, hordeDirector, assignments);
+    return new MatchRuntime(
+      matchId,
+      modifier,
+      rules,
+      definition,
+      undefined,
+      hordeDirector,
+      assignments,
+      archetypeIds,
+    );
   }
 
   /** Phase 3: authoritative match on a specific arena world. */
@@ -400,12 +414,22 @@ export class MatchRuntime {
     modifier: ModifierId = 'none',
     modeId?: string,
     assignments?: PlayerAssignment[],
+    archetypeIds?: Map<TankId, string>,
   ): MatchRuntime {
     const selectedModeId = modeId ?? pack.modeId;
     const definition = new DemoScoreAttackModeDefinition(pack.getMode(selectedModeId), pack);
     const rules = MatchRules.fromContentPack(pack, modifier, selectedModeId);
     const hordeDirector = rules.hordeDirector ? resolveHordeDirector(pack, rules.hordeDirector) : null;
-    return new MatchRuntime(matchId, modifier, rules, definition, world, hordeDirector, assignments);
+    return new MatchRuntime(
+      matchId,
+      modifier,
+      rules,
+      definition,
+      world,
+      hordeDirector,
+      assignments,
+      archetypeIds,
+    );
   }
 
   /** Client-safe path: rules resolved from legacy constants (same values). */

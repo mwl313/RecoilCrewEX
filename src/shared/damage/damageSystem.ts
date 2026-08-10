@@ -41,10 +41,15 @@ export class DamageSystem {
           : 1.5
         : 1;
     const modified =
-      this.ctx.progression?.modifyEnemyDamage(amount, source, {
-        enemy,
-        weaponId,
-      }) ?? amount;
+      this.ctx.progression?.modifyEnemyDamage(
+        amount,
+        source,
+        {
+          enemy,
+          weaponId,
+          tankId: attribution?.sourceTankId ?? this.ctx.activeTankId ?? undefined,
+        },
+      ) ?? amount;
     const hpBefore = Math.max(0, e.hp);
     e.hp -= modified * this.ctx.enemies.damageMultiplier(enemy, source);
     e.hp -= modified * (rearBonus - 1);

@@ -47,6 +47,8 @@ test('host preset + station claims launch a two-solo match', async ({ browser })
   // Both players claim a solo station.
   await a.click('#claim-0-solo');
   await b.click('#claim-1-solo');
+  // Host (solo player) selects a SCOUT archetype for their tank (M10).
+  await a.selectOption('.lobby-archetype__select', 'archetype.scout');
   await a.waitForFunction(() => {
     const me = (window as unknown as { __recoil: { lobby: { state(): { players: Array<{ playerId: string; station: string | null }> } } } }).__recoil.lobby.state().players;
     return me.some((p) => p.station === 'solo');

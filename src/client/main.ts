@@ -249,6 +249,9 @@ hud.bind({
   onLobbyResolveStationSwap: (requestId, accept) => {
     net.send({ t: 'lobbyResolveStationSwap', requestId, accept, lobbyRevision: lobbyState?.revision ?? 0 });
   },
+  onLobbySetArchetype: (tankId, archetypeId) => {
+    net.send({ t: 'lobbySetArchetype', tankId, archetypeId, lobbyRevision: lobbyState?.revision ?? 0 });
+  },
   onLobbyReadyToggle: () => {
     const me = lobbyState?.players.find((p) => p.playerId === localPlayerId);
     net.send({ t: 'lobbyReadySet', ready: !(me?.ready ?? false), lobbyRevision: lobbyState?.revision ?? 0 });

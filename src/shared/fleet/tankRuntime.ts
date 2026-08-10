@@ -16,6 +16,8 @@ import { AuthoritativeFallTracker, classifyLandingTier } from '../sim/landingMet
 import { LoadoutRuntime } from '../weapons/loadoutRuntime';
 import { WeaponSystem } from '../weapons/weaponSystem';
 import { recordOp } from '../sim/opLog';
+import { TANK_STAT_IDS } from '../stats/statIds';
+import type { GameConfig } from '../config';
 import type { GunnerActionType } from '../net/protocol';
 import type {
   DriverInput,
@@ -40,6 +42,8 @@ export class TankRuntime {
   readonly rules: TankRulesRuntime;
   readonly loadout: LoadoutRuntime;
   readonly weaponSystem: WeaponSystem;
+  /** Per-tank resolved game config (archetype factors applied). */
+  private readonly tankCfg: GameConfig;
 
   private driverInput: DriverInput = { throttle: 0, steer: 0, dashPressed: false, jumpPressed: false };
   private driverEdgesPending: { dash: boolean; jump: boolean } = { dash: false, jump: false };
@@ -72,6 +76,12 @@ export class TankRuntime {
     this.fallTracker = new AuthoritativeFallTracker(entity.body.grounded, entity.body.y);
     this.loadout = new LoadoutRuntime(ctx.rules.weapons, ctx.rules.loadout);
     this.weaponSystem = new WeaponSystem(ctx, this.loadout, entity);
+    const tank = { ...ctx.rules.config.tank } as Record<string, unknown>;
+    for (const statId of TANK_STAT_IDS) {
+      const key = statId.slice('tank.'.length);
+      if (key in tank) tank[key] = rules.resolve(statId);
+    }
+    this.tankCfg = { ...ctx.rules.config, tank: tank as unknown as GameConfig['tank'] };
   }
 
   get body() {
@@ -233,7 +243,6 @@ export class TankRuntime {
    */
   stepTank(dt: number): void {
     const t = this.entity.body;
-    const tankCfg = this.ctx.rules.config.tank;
     const edges = this.driverEdgesConsumed
       ? { dash: false, jump: false }
       : this.driverEdgesPending;
@@ -261,7 +270,7 @@ export class TankRuntime {
         dashPressed: edges.dash,
         jumpPressed: edges.jump,
       },
-      this.ctx.rules.config,
+      this.tankCfg,
       this.ctx.rules.matchConfig,
       dt,
       {
@@ -324,7 +333,7 @@ export class TankRuntime {
         );
       }
     }
-    void tankCfg;
+    void this.tankCfg;
   }
 
   /** Apply latched gunner edges then step the per-tank weapon system. */
@@ -364,14 +373,14 @@ export class TankRuntime {
     t.dashSpeed = 0;
     t.dashSteeringMultiplier = 1;
     t.landingGripT = 0;
-    t.airJumpsRemaining = Math.max(0, Math.floor(this.ctx.rules.config.tank.extraJumps));
+    t.airJumpsRemaining = Math.max(0, Math.floor(this.tankCfg.tank.extraJumps));
     t.airJumpCapacity = t.airJumpsRemaining;
-    t.airDashReuseRemaining = Math.max(0, Math.min(1, Math.floor(this.ctx.rules.config.tank.airDashCharges)));
+    t.airDashReuseRemaining = Math.max(0, Math.min(1, Math.floor(this.tankCfg.tank.airDashCharges)));
     t.airDashReuseCapacity = t.airDashReuseRemaining;
     t.grounded = true;
     t.deadT = 0;
-    t.shieldedT = this.ctx.rules.config.tank.shieldTime;
-    t.integrity = this.ctx.rules.config.tank.maxIntegrity;
+    t.shieldedT = this.tankCfg.tank.shieldTime;
+    t.integrity = this.tankCfg.tank.maxIntegrity;
     this.resetFallTrackingFromAuthority();
     let best: EnemyState | null = null;
     let bestD = Infinity;

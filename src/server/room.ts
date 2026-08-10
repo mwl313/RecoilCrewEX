@@ -16,6 +16,7 @@ import {
   validateFleetLobby,
   type FleetPresetId,
 } from '../shared/fleet/lobby';
+import { archetypeById, defaultArchetypeId } from '../shared/fleet/archetypes';
 import { SNAPSHOT_INTERVAL, NET_TUNING } from '../shared/net/tuning';
 import { HordeReplicationTracker } from '../shared/net/horde/hordeReplication';
 import type { HordeWaveState } from '../shared/net/horde/hordeProtocol';
@@ -686,6 +687,17 @@ export class RoomManager {
       }
       return;
     }
+    if (t === 'lobbySetArchetype') {
+      if (room.phase !== 'lobby' && room.phase !== 'countdown') return;
+      const revision = typeof raw.lobbyRevision === 'number' ? raw.lobbyRevision : room.lobbyRevision;
+      const tankId = typeof raw.tankId === 'number' ? raw.tankId : -1;
+      const archetypeId = typeof raw.archetypeId === 'string' ? raw.archetypeId : '';
+      const result = this.handleArchetypeSelect(client, tankId, archetypeId, revision);
+      if (!result.accepted && result.reason) {
+        this.send(client, { t: 'error', code: result.reason, message: result.message });
+      }
+      return;
+    }
     if (t === 'lobbyRequestStationSwap') {
       if (room.phase !== 'lobby' && room.phase !== 'countdown') return;
       const revision = typeof raw.lobbyRevision === 'number' ? raw.lobbyRevision : room.lobbyRevision;
@@ -1092,6 +1104,9 @@ export class RoomManager {
     // content metadata is authoritative when present (tests and fixture
     // servers keep the Demo mode); the live server pins mode.mainStage.
     const twoSolo = FLEET_DEV_PRESET === 'two-solo' && room.players.length === 2;
+    const archetypeIds = new Map<TankId, string>(
+      room.fleetLobby.tanks.map((t) => [t.tankId, t.archetypeId || defaultArchetypeId()]),
+    );
     const assignments: PlayerAssignment[] = twoSolo
       ? room.players.map((p, index) => ({
           playerId: p.playerId,
@@ -1109,8 +1124,8 @@ export class RoomManager {
       client.station = assignment.station;
     }
     room.match = this.pack
-      ? new Match(matchId, room.rematchModifier, this.pack, world, modeId, assignments)
-      : new Match(matchId, room.rematchModifier, undefined, world, undefined, assignments);
+      ? new Match(matchId, room.rematchModifier, this.pack, world, modeId, assignments, archetypeIds)
+      : new Match(matchId, room.rematchModifier, undefined, world, undefined, assignments, archetypeIds);
     const hordeDef = room.match.rules.hordeDirector;
     room.hordeReplication =
       hordeDef && hordeDef.enforceStage === true && room.match.runtime.systems.horde
@@ -1212,6 +1227,7 @@ export class RoomManager {
         const playerState = room.match.state.fleet.players.find(
           (p) => p.playerId === client.playerId,
         );
+        const clientTankRules = room.match.runtime.fleetSystem.getTank(client.tankId)?.rules;
         const hordeBlock = tracker.track(
           room.match.state.enemies,
           room.match.state.time,
@@ -1225,6 +1241,7 @@ export class RoomManager {
         this.send(client, {
           ...base,
           localOffer: playerState?.progression.activeUpgradeSelection ?? null,
+          movement: clientTankRules?.movementBlock(),
           state: {
             ...room.match.state,
             enemies: [],
@@ -1728,6 +1745,50 @@ export class RoomManager {
     room.lobbyRevision++;
     room.fleetLobby.revision = room.lobbyRevision;
     this.cancelCountdown(room, 'station_vacated');
+    this.broadcastLobby(room);
+    return { accepted: true };
+  }
+
+  /**
+   * M10: archetype selection ownership. A solo player selects their solo
+   * tank; the Driver selects a split tank; the server validates every
+   * selection against the authoritative archetype registry.
+   */
+  private handleArchetypeSelect(
+    client: Client,
+    tankId: TankId,
+    archetypeId: string,
+    revision: number,
+  ): { accepted: boolean; reason?: string; message?: string } {
+    const room = client.room;
+    const player = room?.players.find((p) => p.sessionId === client.sessionId);
+    if (!room || !player) return { accepted: false, reason: 'no_room' };
+    if (room.phase !== 'lobby' && room.phase !== 'countdown') {
+      return { accepted: false, reason: 'not_lobby', message: 'Vehicle selection happens before the match starts.' };
+    }
+    if (typeof revision !== 'number' || revision < room.lobbyRevision) {
+      return { accepted: false, reason: 'stale', message: 'Lobby state changed; refresh and try again.' };
+    }
+    const tank = room.fleetLobby.tanks.find((t) => t.tankId === tankId);
+    if (!tank) return { accepted: false, reason: 'invalid_fleet', message: 'That tank does not exist in the fleet layout.' };
+    const archetype = archetypeById(archetypeId);
+    if (!archetype) {
+      return { accepted: false, reason: 'invalid_archetype', message: 'Unknown vehicle archetype.' };
+    }
+    if (!archetype.allowedControlModes.includes(tank.controlMode)) {
+      return { accepted: false, reason: 'archetype_mode', message: 'This archetype is not allowed for that control mode.' };
+    }
+    const ownsSelection =
+      player.tankId === tankId &&
+      (player.station === 'solo' || player.station === 'driver');
+    if (!ownsSelection) {
+      return { accepted: false, reason: 'archetype_forbidden', message: 'Only the solo player or the Driver may select this tank.' };
+    }
+    tank.archetypeId = archetypeId;
+    for (const p of room.players) p.ready = false;
+    room.lobbyRevision++;
+    room.fleetLobby.revision = room.lobbyRevision;
+    this.cancelCountdown(room, 'archetype_change');
     this.broadcastLobby(room);
     return { accepted: true };
   }

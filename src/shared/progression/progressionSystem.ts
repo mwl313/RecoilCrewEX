@@ -26,6 +26,7 @@ import type { StageEvent } from '../stage/stageTypes';
 import { applyMaxIntegrityRewardRepair } from './maxIntegrityRewardRepair';
 import { pushEvent } from '../sim/systems/systemContext';
 import type { TankId } from '../fleet/ownership';
+import { archetypeFactorFor } from '../fleet/archetypes';
 
 export interface ProgressionDebugState {
   flow: string;
@@ -1189,8 +1190,31 @@ export class ProgressionSystem {
   }
 
   // ------------------------------------------------------------ damage
-  modifyEnemyDamage(amount: number, source: DamageSource, ctx2: { enemy: EnemyState; weaponId?: string }): number {
+  modifyEnemyDamage(
+    amount: number,
+    source: DamageSource,
+    ctx2: { enemy: EnemyState; weaponId?: string; tankId?: number },
+  ): number {
     if (!this.isEnabled) return amount;
+    // M10: per-tank archetype weapon factors apply to the firing tank only.
+    if (ctx2.tankId !== undefined && (source === 'mg' || source === 'cannon')) {
+      const entity = this.ctx.state.fleet.tanks.find((t) => t.id === ctx2.tankId);
+      if (entity) {
+        const factor = archetypeFactorFor(
+          entity.archetypeId,
+          source === 'mg' ? 'weapon.mgDamage' : 'weapon.cannonDamage',
+        );
+        return amount * factor * this.weaponDamageMultiplier(amount, source, ctx2);
+      }
+    }
+    return amount * this.weaponDamageMultiplier(amount, source, ctx2);
+  }
+
+  private weaponDamageMultiplier(
+    amount: number,
+    source: DamageSource,
+    ctx2: { enemy: EnemyState; weaponId?: string },
+  ): number {
     const m = this.projector.reproject(this.ctx.state.teamProgression);
     let multiplier = 1 + m.outgoingPercent / 100;
     if (!this.ctx.state.tank.grounded && isGunnerWeaponDamage(source)) {
@@ -1205,7 +1229,7 @@ export class ProgressionSystem {
     const debuff = this.registry.debuffFor(ctx2.enemy.id, this.ctx.state.time);
     multiplier *= 1 + debuff.vulnPercent / 100;
     void ctx2.weaponId;
-    return amount * multiplier;
+    return multiplier;
   }
 
   modifyTankDamage(amount: number, source: DamageSource): number {
