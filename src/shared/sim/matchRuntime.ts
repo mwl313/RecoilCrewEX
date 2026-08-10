@@ -580,15 +580,8 @@ export class MatchRuntime {
     if (this.state.phase !== 'running' && this.state.phase !== 'countdown') return;
     // Progression08: authoritative pause during selection — gameplay steps
     // are skipped entirely; the wall-clock selection timeout drives resume.
-    if (
-      this.systems.progression.isEnabled &&
-      (this.state.matchFlow === 'relicOpening' || this.state.matchFlow === 'relicSelection')
-    ) {
-      // Relic flows still gate simulation until M09; personal upgrade
-      // selection is live and never pauses the shared match (M08).
-      this.clearInputs();
-      return;
-    }
+    // M08/M09: reward flows (upgrade selection and relic reveal) are live.
+    // The shared match never pauses for personal rewards.
     const dt = this.systems.round.advance(dtRaw);
     if (dt === 0) return;
     this.updateRewardGuards();

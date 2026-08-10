@@ -14,9 +14,9 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M08 — Live personal upgrades (COMPLETE, commit pending)
+- **Current milestone:** M09 — Tank-owned relics (COMPLETE, commit pending)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (see report for ending SHA)
+- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (see report for ending SHA)
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -36,7 +36,8 @@ the authoritative engineering methodology is
 | M07 Personal kill attribution and XP | COMPLETE (commit pending) | killer receives XP; no other player receives/steals it |
 | M07 Personal kill attribution and XP | COMPLETE (`ad1997d`) | killer receives XP; no other player receives/steals it |
 | M08 Live personal upgrades | COMPLETE (commit pending) | four players may select independently while battle continues |
-| M09 Tank-owned relics | NOT STARTED | different tanks can develop different relic builds |
+| M08 Live personal upgrades | COMPLETE (`000157e`) | four players may select independently while battle continues |
+| M09 Tank-owned relics | COMPLETE (commit pending) | different tanks can develop different relic builds |
 | M10 Tank archetypes | NOT STARTED | multiple balanced selectable tanks |
 | M11 Balance, UI, soak, release hardening | NOT STARTED | all acceptance configurations validated; final report |
 
@@ -177,6 +178,9 @@ implementation report.
   team offer/pause tests (`pauseFlow`, `upgradeSelection`,
   `progressionFlowQueue`, `teamExperience`, `xpGrantRouting`) were updated
   to the live non-pausing semantics (documented intended change).
+- M09: relic ownership is tank-scoped; legacy team relic state is a
+  documented primary-tank mirror; relic reveal no longer pauses the match
+  (tests updated accordingly).
 
 ## Protocol and migration status
 
@@ -272,6 +276,19 @@ implementation report.
   - `selectUpgrade` carries an explicit `playerId`; legacy role-based
     selection still routes to the matching player's offer (single-player
     mirror retained for the classic overlay/tests).
+- M09 implemented tank-owned relics:
+  - atomic chest claims: `TreasureChestState.claimingTankId`, nearest living
+    tank with lowest-id tie-break, one claim per tank per step, serialized
+    chest flows;
+  - per-tank inventories (`TankEntityState.relics`): stacks, acquisition
+    order, and per-tank acquisition sequences; non-stackable eligibility is
+    evaluated per tank (two tanks may own the same unique relic);
+  - split occupants share the tank inventory (relics are tank-scoped);
+  - relic reveal no longer pauses the shared match (simulation and inputs
+    continue; result applies at finish time without an acknowledgement gate);
+  - Reward Guard starts on chest claim (2.5s relic guard);
+  - primary-tank team mirror retained for the classic single-player
+    projection/UI until the final relic-effect scope pass (M11).
 
 ## Tests run and latest results
 
@@ -326,6 +343,11 @@ implementation report.
 - M08: browser gates — live level-up (digit select, pointer lock retained),
   multiplayer selection, reconnect, relic, fleet-lobby, two-solo, and lobby
   seat specs PASS.
+- M09: `npm test` — 208/206 files pass; 1613/1622 tests pass (same 9
+  pre-existing failures; no new failures).
+- M09: `npm run build` — PASS.
+- M09: relic browser gates — relic, relic-reveal, world-chest, and
+  multiplayer world-chest specs PASS (4/4).
 
 ## Browser/manual qualification performed
 
@@ -340,12 +362,11 @@ implementation report.
 
 ## Next exact task
 
-M09 — Tank-owned relics:
-migrate relic ownership from match/team scope to tank scope with atomic chest
-claims by TankId, per-tank inventories/stacks/non-stackable eligibility,
-tank-scoped triggers and one-shot state, correct Split Control benefit
-behavior, live non-pausing roll/reveal, Reward Guard integration, and a full
-relic-scope audit.
+M10 — Tank archetypes and selection:
+add selectable vehicle archetypes (content-driven stats/rigs/loadouts) with
+Solo-player and Split-Driver selection ownership, server validation,
+asset preload by selection, fleet-lobby vehicle presentation, and sidegrade
+balance (no vertical power ladder).
 
 ## Authoritative files
 

@@ -22,17 +22,15 @@ describe('authoritative relic chest opening and reveal flow', () => {
     expect(m.state.teamProgression.relicStacks[result.relicId]).toBe(1);
   });
 
-  it('pauses gameplay throughout physical opening and reveal', () => {
+  it('keeps gameplay live throughout physical opening and reveal (M09)', () => {
     const m = makeMatch('mode.singlePlayerScoreAttack', 'reveal-pause');
     const chest = m.systems.progression.spawnChest('mapStart', 3, 3);
     claimChest(m, chest, 1_000);
-    const tankX = m.state.tank.x;
     step(m, 60);
-    expect(m.state.time).toBe(0);
-    expect(m.state.tank.x).toBe(tankX);
+    expect(m.state.time).toBeGreaterThan(0);
     m.checkProgressionTimeout(1_401);
     step(m, 60);
-    expect(m.state.time).toBe(0);
+    expect(m.state.time).toBeGreaterThan(1);
   });
 
   it('enforces minimum acknowledgement delay and makes acknowledgement idempotent', () => {

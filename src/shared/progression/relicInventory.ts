@@ -1,5 +1,6 @@
 import type { RelicDefinition } from '../content/schemas/progression';
 import type { MatchState } from '../types';
+import type { TankRelicState } from '../fleet/state';
 import type { RelicAcquireResult } from './progressionTypes';
 
 /**
@@ -10,13 +11,15 @@ export class RelicInventory {
   constructor(
     private readonly state: MatchState,
     private readonly grantCapability: (capabilityId: string, sourceId: string) => void,
+    private readonly tank?: { relics: TankRelicState },
   ) {}
 
   has(relicId: string): boolean {
-    return (this.state.teamProgression.relicStacks[relicId] ?? 0) > 0;
+    return this.getStack(relicId) > 0;
   }
 
   getStack(relicId: string): number {
+    if (this.tank) return this.tank.relics.stacks[relicId] ?? 0;
     return this.state.teamProgression.relicStacks[relicId] ?? 0;
   }
 
@@ -28,7 +31,9 @@ export class RelicInventory {
   }
 
   add(relic: RelicDefinition): RelicAcquireResult {
-    const stacks = this.state.teamProgression.relicStacks;
+    const stacks = this.tank
+      ? this.tank.relics.stacks
+      : this.state.teamProgression.relicStacks;
     const current = stacks[relic.id] ?? 0;
     if (!this.canAcquire(relic)) {
       return {
@@ -40,7 +45,9 @@ export class RelicInventory {
       };
     }
     stacks[relic.id] = current + 1;
-    const acquisitionOrder = this.state.teamProgression.relicAcquisitionOrder ??= [];
+    const acquisitionOrder = this.tank
+      ? (this.tank.relics.acquisitionOrder ??= [])
+      : (this.state.teamProgression.relicAcquisitionOrder ??= []);
     if (current === 0 && !acquisitionOrder.includes(relic.id)) {
       acquisitionOrder.push(relic.id);
     }

@@ -52,8 +52,11 @@ describe('unique relic rolling and activation limits', () => {
 
   it('filters every maxed relic before authoritative chest candidate selection', () => {
     const m = makeMatch('mode.singlePlayerScoreAttack', 'unique-eligibility');
-    for (const relicId of uniqueIds) m.state.teamProgression.relicStacks[relicId] = 1;
-    m.state.teamProgression.relicStacks['relic.friendly_shield'] = 2;
+    // M09: relic ownership is tank-scoped; eligibility reads the tank's
+    // inventory (the team projection is only a primary-tank mirror).
+    const tankRelics = m.state.fleet.tanks[0].relics;
+    for (const relicId of uniqueIds) tankRelics.stacks[relicId] = 1;
+    tankRelics.stacks['relic.friendly_shield'] = 2;
     const maxedIds = [...uniqueIds, 'relic.friendly_shield'];
     for (let index = 0; index < 24; index++) {
       const chest = m.systems.progression.spawnChest('mapStart', 20 + index, 20);

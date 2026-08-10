@@ -93,8 +93,9 @@ export class TankRuntime {
   setDriverInput(input: DriverInput, seq?: number) {
     if (
       this.ctx.progression.isEnabled &&
-      this.ctx.state.matchFlow !== 'playing' &&
-      this.ctx.state.matchFlow !== 'upgradeSelection'
+      (this.ctx.state.matchFlow === 'clear' ||
+        this.ctx.state.matchFlow === 'gameOver' ||
+        this.ctx.state.phase === 'results')
     ) {
       return;
     }
@@ -117,8 +118,9 @@ export class TankRuntime {
   setGunnerInput(input: GunnerInput, seq?: number) {
     if (
       this.ctx.progression.isEnabled &&
-      this.ctx.state.matchFlow !== 'playing' &&
-      this.ctx.state.matchFlow !== 'upgradeSelection'
+      (this.ctx.state.matchFlow === 'clear' ||
+        this.ctx.state.matchFlow === 'gameOver' ||
+        this.ctx.state.phase === 'results')
     ) {
       return;
     }
@@ -139,8 +141,9 @@ export class TankRuntime {
   ): { accepted: boolean; reason?: string } {
     if (
       this.ctx.progression.isEnabled &&
-      this.ctx.state.matchFlow !== 'playing' &&
-      this.ctx.state.matchFlow !== 'upgradeSelection'
+      (this.ctx.state.matchFlow === 'clear' ||
+        this.ctx.state.matchFlow === 'gameOver' ||
+        this.ctx.state.phase === 'results')
     ) {
       return { accepted: false, reason: 'paused' };
     }

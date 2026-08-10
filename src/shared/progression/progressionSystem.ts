@@ -25,6 +25,7 @@ import { isWaveLeader, normalizedEnemyClass } from '../enemies/enemyClassificati
 import type { StageEvent } from '../stage/stageTypes';
 import { applyMaxIntegrityRewardRepair } from './maxIntegrityRewardRepair';
 import { pushEvent } from '../sim/systems/systemContext';
+import type { TankId } from '../fleet/ownership';
 
 export interface ProgressionDebugState {
   flow: string;
@@ -80,6 +81,7 @@ export class ProgressionSystem {
   private readonly teamXp: TeamExperienceSystem;
   private readonly chests: TreasureChestSystem;
   private readonly inventory: RelicInventory;
+  private readonly tankInventories = new Map<TankId, RelicInventory>();
   private readonly projector: RelicStatProjector;
   private readonly selection: UpgradeSelectionController;
   private readonly chestPolicy: RelicChestSpawnPolicyDefinition | null;
@@ -158,6 +160,21 @@ export class ProgressionSystem {
 
   get isEnabled(): boolean {
     return this.ctx.rules.progressionEnabled;
+  }
+
+  /** M09: per-tank relic inventory (atomic tank ownership). */
+  private inventoryFor(tankId: TankId): RelicInventory {
+    let inventory = this.tankInventories.get(tankId);
+    if (!inventory) {
+      const entity = this.ctx.state.fleet.tanks.find((t) => t.id === tankId);
+      inventory = new RelicInventory(
+        this.ctx.state,
+        (capabilityId, sourceId) => this.ctx.capabilities.grant(capabilityId, sourceId),
+        entity ? { relics: entity.relics } : undefined,
+      );
+      this.tankInventories.set(tankId, inventory);
+    }
+    return inventory;
   }
 
   private modePolicy() {
@@ -614,19 +631,32 @@ export class ProgressionSystem {
 
     if (s.matchFlow !== 'playing') return;
     if (this.worldChestSpawningEnabled) this.stepPeriodicSpawning(dt);
-    const claimable = s.chests
-      .filter((chest) => chest.lifecycle === 'closed')
-      .map((chest) => ({
-        chest,
-        distance: Math.hypot(
-          chest.x - s.tank.x,
-          chest.y - s.tank.y,
-          chest.z - s.tank.z,
-        ),
-      }))
-      .filter((candidate) => candidate.distance <= this.chestPolicy!.claimRadius)
-      .sort((a, b) => a.distance - b.distance || a.chest.id - b.chest.id);
-    if (claimable[0]) this.claimChest(claimable[0].chest, Date.now());
+    // M09: each closed chest is claimed by the nearest eligible living tank
+    // (tie-break by lowest stable tank id), atomically.
+    const nowMs = Date.now();
+    const claimedTanks = new Set<TankId>();
+    for (const chest of s.chests) {
+      if (chest.lifecycle !== 'closed' || chest.rewardOffer || chest.rewardResolved) continue;
+      let bestTank: TankId | null = null;
+      let bestDistance = Infinity;
+      for (const entity of s.fleet.tanks) {
+        if (entity.body.deadT > 0) continue;
+        const distance = Math.hypot(
+          chest.x - entity.body.x,
+          chest.y - entity.body.y,
+          chest.z - entity.body.z,
+        );
+        if (distance <= this.chestPolicy!.claimRadius &&
+            (distance < bestDistance || (distance === bestDistance && (bestTank === null || entity.id < bestTank)))) {
+          bestDistance = distance;
+          bestTank = entity.id;
+        }
+      }
+      if (bestTank !== null && !claimedTanks.has(bestTank)) {
+        claimedTanks.add(bestTank);
+        this.claimChest(chest, nowMs, bestTank);
+      }
+    }
     this.updateActiveChestPeak();
   }
 
@@ -697,18 +727,25 @@ export class ProgressionSystem {
     return chest;
   }
 
-  openChest(chestId: number, nowMs: number): RelicRewardOffer | null {
+  openChest(chestId: number, nowMs: number, tankId?: TankId): RelicRewardOffer | null {
     const s = this.ctx.state;
     if (!this.isEnabled) return null;
     const chest = s.chests.find((candidate) => candidate.id === chestId && candidate.lifecycle === 'closed');
-    if (!chest || s.matchFlow !== 'playing') return null;
+    if (!chest) return null;
+    // Nested chest claims stay serialized while any chest is opening or
+    // revealing (atomic world reward flow).
+    if (s.chests.some((c) => c.lifecycle === 'opening' || c.lifecycle === 'revealing')) {
+      return null;
+    }
     if (s.teamProgression.activeSelection && !s.teamProgression.activeSelection.resolved) return null;
-    return this.claimChest(chest, nowMs);
+    const claimant = tankId ?? s.fleet.tanks[0]?.id ?? 0;
+    return this.claimChest(chest, nowMs, claimant);
   }
 
-  private claimChest(chest: TreasureChestState, nowMs: number): RelicRewardOffer | null {
+  private claimChest(chest: TreasureChestState, nowMs: number, tankId: TankId): RelicRewardOffer | null {
     const s = this.ctx.state;
     if (chest.lifecycle !== 'closed' || chest.rewardOffer || chest.rewardResolved) return null;
+    chest.claimingTankId = tankId;
 
     const isFirstChest = s.teamProgression.treasureChestsOpened === 0;
     const rewardTarget = this.chests.rollRewardFor(
@@ -720,7 +757,8 @@ export class ProgressionSystem {
     const pool = this.ctx.rules.relicPoolIds
       .map((id) => this.ctx.rules.relicsById.get(id))
       .filter((r): r is NonNullable<typeof r> => r !== undefined);
-    const eligible = pool.filter((relic) => this.inventory.canAcquire(relic));
+    const tankInventory = this.inventoryFor(tankId);
+    const eligible = pool.filter((relic) => tankInventory.canAcquire(relic));
     const candidates = eligible.filter((relic) =>
       rewardTarget.kind === 'fixedRelic'
         ? relic.id === rewardTarget.relicId
@@ -750,6 +788,7 @@ export class ProgressionSystem {
     chest.openingStartedAtWallMs = nowMs;
     chest.fullyOpenAtWallMs = nowMs + (this.chestPolicy?.openAnimationSeconds ?? 0.65) * 1000;
     s.matchFlow = 'relicOpening';
+    this.ctx.startRewardGuard?.(tankId, 'relic');
     this.telemetry.chestsClaimed++;
     this.telemetry.relicRarityResolutions.push({
       requestedRarity,
@@ -774,10 +813,15 @@ export class ProgressionSystem {
     offer.resolved = true;
     chest.rewardResolved = true;
     this.chests.open(chest);
-    const acquisitionSequence = ++s.teamProgression.relicAcquisitionSequence;
-    const stackBefore = this.inventory.getStack(relic.id);
+    const tankId = chest.claimingTankId ?? 0;
+    const tankInventory = this.inventoryFor(tankId);
+    const entity = s.fleet.tanks.find((t) => t.id === tankId);
+    const acquisitionSequence = entity
+      ? ++entity.relics.acquisitionSequence
+      : ++s.teamProgression.relicAcquisitionSequence;
+    const stackBefore = tankInventory.getStack(relic.id);
     const maxIntegrityBefore = this.ctx.rules.resolver.resolve('tank.maxIntegrity');
-    const acquire = this.inventory.add(relic);
+    const acquire = tankInventory.add(relic);
     const roll: RelicRollResult = {
       acquisitionSequence,
       relicId: relic.id,
@@ -785,8 +829,16 @@ export class ProgressionSystem {
       duplicateConverted: acquire.duplicateConverted,
       replacementXp: acquire.replacementXp,
       stackCountAfter: acquire.stackCount,
+      tankId,
     };
     s.teamProgression.lastRelicResult = roll;
+    // M09 compat mirror: the primary tank's inventory is also reflected in
+    // the team projection so legacy tests/UI keep working.
+    if (entity && s.fleet.tanks[0]?.id === tankId) {
+      s.teamProgression.relicStacks = { ...entity.relics.stacks };
+      s.teamProgression.relicAcquisitionSequence = entity.relics.acquisitionSequence;
+      s.teamProgression.relicAcquisitionOrder = [...entity.relics.acquisitionOrder];
+    }
     this.telemetry.relicsAcquired++;
     this.telemetry.rarityDistribution[relic.rarity] = (this.telemetry.rarityDistribution[relic.rarity] ?? 0) + 1;
     this.telemetry.relicDistribution[relic.id] = (this.telemetry.relicDistribution[relic.id] ?? 0) + 1;

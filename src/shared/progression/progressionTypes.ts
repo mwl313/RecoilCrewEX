@@ -93,6 +93,8 @@ export interface RelicRollResult {
   duplicateConverted: boolean;
   replacementXp: number;
   stackCountAfter: number;
+  /** M09: owning tank id. */
+  tankId?: number;
 }
 
 export type RelicOfferMode = 'automaticSingle' | 'chooseOne';
@@ -139,6 +141,8 @@ export interface TreasureChestState {
   despawnStartedAtGameTime?: number;
   /** Temporary compatibility for older snapshots/tests. */
   opened?: boolean;
+  /** M09: the tank that atomically claimed this chest. */
+  claimingTankId?: number;
 }
 
 export interface RelicAcquireResult {
