@@ -536,12 +536,14 @@ export class MatchRuntime {
     this.fleetSystem.primary().clearInputs();
   }
 
-  clearDriverInput() {
-    this.fleetSystem.primary().clearDriverInput();
+  clearDriverInput(tankId?: TankId) {
+    const target = tankId !== undefined ? this.fleetSystem.getTank(tankId) : this.fleetSystem.primary();
+    target?.clearDriverInput();
   }
 
-  clearGunnerInput() {
-    this.fleetSystem.primary().clearGunnerInput();
+  clearGunnerInput(tankId?: TankId) {
+    const target = tankId !== undefined ? this.fleetSystem.getTank(tankId) : this.fleetSystem.primary();
+    target?.clearGunnerInput();
   }
 
   /** Authority initialization/teleport seam: synchronize without fabricating a landing. */

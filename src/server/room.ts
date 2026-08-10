@@ -123,7 +123,8 @@ export interface Room {
   simTick: number;
   lastMovementRulesRevision: number;
   lastCountdownShown: number;
-  lastDriverRelayEdges: { dash: boolean; jump: boolean };
+  /** Per-tank relay edge normalization (M06). */
+  lastDriverRelayEdges: Map<TankId, { dash: boolean; jump: boolean }>;
   hordeReplication: HordeReplicationTracker | null;
   /** Per-client horde trackers (fleet two-solo dev preset, M04). */
   perClientHorde: Map<PlayerId, HordeReplicationTracker> | null;
@@ -293,17 +294,16 @@ export class RoomManager {
 
   /** Broadcast one pre-serialized payload to both sockets. */
   sendSerialized(room: Room, text: string): void {
-    const sendTo = (client: Client | null): void => {
-      if (!client?.socket) return;
+    for (const client of this.clients.values()) {
+      if (client.room !== room || !client.socket) continue;
+      if (!room.players.some((p) => p.sessionId === client.sessionId)) continue;
       try {
         if (client.socket.sendText) client.socket.sendText(text);
         else client.socket.send(JSON.parse(text));
       } catch {
         // transport layer
       }
-    };
-    sendTo(room.driver);
-    sendTo(room.gunner);
+    }
   }
 
   setLoopMetrics(metrics: LoopMetrics): void {
@@ -381,7 +381,7 @@ export class RoomManager {
       simTick: 0,
       lastMovementRulesRevision: -1,
       lastCountdownShown: 3,
-      lastDriverRelayEdges: { dash: false, jump: false },
+      lastDriverRelayEdges: new Map(),
       hordeReplication: null,
       perClientHorde: null,
       createdAt: this.now(),
@@ -902,13 +902,24 @@ export class RoomManager {
         room.match.setDriverInput(driver, seq, { playerId: client.playerId }, client.tankId);
         // Relay only sanitized, accepted Driver input to the Gunner so the
         // Gunner can predict the shared tank without trusting the Driver.
+        const edges = room.lastDriverRelayEdges.get(client.tankId) ?? { dash: false, jump: false };
         const relay: DriverInput = {
           ...driver,
-          dashPressed: driver.dashPressed && !room.lastDriverRelayEdges.dash,
-          jumpPressed: driver.jumpPressed && !room.lastDriverRelayEdges.jump,
+          dashPressed: driver.dashPressed && !edges.dash,
+          jumpPressed: driver.jumpPressed && !edges.jump,
         };
-        room.lastDriverRelayEdges = { dash: driver.dashPressed, jump: driver.jumpPressed };
-        this.send(room.gunner, { t: 'driverInputRelay', seq, driver: relay });
+        room.lastDriverRelayEdges.set(client.tankId, {
+          dash: driver.dashPressed,
+          jump: driver.jumpPressed,
+        });
+        const gunner = [...this.clients.values()].find(
+          (candidate) =>
+            candidate.room === room &&
+            candidate.playerId !== client.playerId &&
+            candidate.station === 'gunner' &&
+            candidate.tankId === client.tankId,
+        );
+        this.send(gunner ?? null, { t: 'driverInputRelay', seq, tankId: client.tankId, driver: relay });
       }
     } else if (station === 'gunner' && gunner) {
       room.match.setGunnerInput(gunner, seq, { playerId: client.playerId }, client.tankId);
@@ -967,7 +978,7 @@ export class RoomManager {
           }
         }
       }
-      if (!room.driver && !room.gunner) {
+      if (room.players.length === 0) {
         this.rooms.delete(room.code);
         continue;
       }
@@ -1865,21 +1876,31 @@ export class RoomManager {
   private clearDisconnectedRoleInput(room: Room, client: Client): void {
     if (!room.match) return;
     if (client.role === 'driver') {
-      room.match.clearDriverInput();
-      room.lastDriverRelayEdges = { dash: false, jump: false };
-      this.send(room.gunner, {
+      room.match.clearDriverInput(client.tankId);
+      room.lastDriverRelayEdges.delete(client.tankId);
+      const gunner = [...this.clients.values()].find(
+        (candidate) =>
+          candidate.room === room &&
+          candidate.station === 'gunner' &&
+          candidate.tankId === client.tankId,
+      );
+      this.send(gunner ?? null, {
         t: 'driverInputRelay',
         seq: client.inputSeq,
+        tankId: client.tankId,
         driver: { throttle: 0, steer: 0, dashPressed: false, jumpPressed: false },
       });
     } else if (client.role === 'gunner') {
-      room.match.clearGunnerInput();
+      room.match.clearGunnerInput(client.tankId);
     }
   }
 
   private broadcast(room: Room, msg: Record<string, unknown>) {
-    this.send(room.driver, msg);
-    this.send(room.gunner, msg);
+    for (const client of this.clients.values()) {
+      if (client.room !== room || !client.socket) continue;
+      if (!room.players.some((p) => p.sessionId === client.sessionId)) continue;
+      this.send(client, msg);
+    }
   }
 
   private removeClient(client: Client) {
@@ -1909,7 +1930,7 @@ export class RoomManager {
     room.lobbyRevision++;
     this.broadcastLobby(room);
     this.broadcastPeers(room);
-    if (!room.driver && !room.gunner) {
+    if (room.players.length === 0) {
       this.rooms.delete(room.code);
     }
   }

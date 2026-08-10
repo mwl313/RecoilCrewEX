@@ -156,9 +156,9 @@ export class PredictionController {
   }
 
   /** Gunner: queue a server-relayed sanitized Driver input frame. */
-  pushRelayInput(seq: number, input: DriverInput): void {
+  pushRelayInput(seq: number, input: DriverInput, tankId: TankId = this.tankId): void {
     this.ensurePredictor('none');
-    this.predictor?.pushRelayInput(seq, input);
+    this.predictor?.pushRelayInput(seq, input, tankId);
   }
 
   sampleDriver(input: DriverInput, dtRaw: number): void {

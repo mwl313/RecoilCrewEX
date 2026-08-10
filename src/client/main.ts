@@ -602,7 +602,11 @@ net.onMessage = (msg) => {
       break;
     }
     case 'driverInputRelay':
-      game?.handleDriverRelay(Number(msg.seq ?? 0), msg.driver as never);
+      game?.handleDriverRelay(
+        Number(msg.seq ?? 0),
+        msg.driver as never,
+        msg.tankId as number | undefined,
+      );
       break;
     case 'tankImpulse':
       game?.handleTankImpulse(msg as never);

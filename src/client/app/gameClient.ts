@@ -296,6 +296,7 @@ export class GameClient {
       onTankRig: (block) => gameRef?.applyTankRigBlock(block),
       session: () => gameRef!.session,
       role: () => gameRef!.role,
+      tankId: () => gameRef!.tankId,
       singlePlayerMatch: () => gameRef!.singlePlayerMatch,
       time: () => gameRef!.time,
       applySinglePlayerWeapons: (dt) => gameRef!.applySinglePlayerWeapons(dt),
@@ -719,8 +720,8 @@ export class GameClient {
     this.presenter.handleTankImpulse(wire);
   }
 
-  handleDriverRelay(seq: number, driver: DriverInput): void {
-    this.presenter.handleDriverRelay(seq, driver);
+  handleDriverRelay(seq: number, driver: DriverInput, tankId?: number): void {
+    this.presenter.handleDriverRelay(seq, driver, tankId);
   }
 
   handleActionResult(actionSeq: number, accepted: boolean): void {

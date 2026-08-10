@@ -285,6 +285,8 @@ export interface JoinedMessage extends ProtocolEnvelope {
 export interface DriverInputRelayMessage extends ProtocolEnvelope {
   t: 'driverInputRelay';
   seq: number;
+  /** Stable owning tank id (fleet M06). */
+  tankId?: TankId;
   driver: DriverInput;
 }
 

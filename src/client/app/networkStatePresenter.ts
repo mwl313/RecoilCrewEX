@@ -51,6 +51,8 @@ export interface PresenterDeps {
   onTankRig?: (block: TankRigRulesBlock) => void;
   session: () => GameSessionContext;
   role: () => Role;
+  /** Fleet M06: the client's authoritative tank id for relay filtering. */
+  tankId: () => number;
   singlePlayerMatch: () => { state: MatchState } | null;
   time: () => number;
   applySinglePlayerWeapons(dt: number): void;
@@ -176,9 +178,10 @@ export class NetworkStatePresenter {
   }
 
   /** Server-relayed sanitized Driver input → Gunner shared predictor. */
-  handleDriverRelay(seq: number, driver: DriverInput): void {
+  handleDriverRelay(seq: number, driver: DriverInput, tankId?: number): void {
     if (this.deps.session().kind === 'multiplayer' && this.deps.role() === 'gunner') {
-      this.deps.prediction.pushRelayInput(seq, driver);
+      if (tankId !== undefined && tankId !== this.deps.tankId()) return;
+      this.deps.prediction.pushRelayInput(seq, driver, tankId ?? this.deps.tankId());
     }
   }
 

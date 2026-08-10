@@ -14,9 +14,9 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M05 — Generic 1–4 player fleet lobby (COMPLETE, commit pending)
+- **Current milestone:** M06 — Multiple Split-control tanks (COMPLETE, commit pending)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (see report for ending SHA)
+- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (see report for ending SHA)
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -30,7 +30,8 @@ the authoritative engineering methodology is
 | M03 Per-tank runtime and rules | COMPLETE (`128bca0`) | all singleton simulation behavior expressed through tank collection |
 | M04 Two online Solo tanks vertical slice | COMPLETE (`4e7a93e`) | two players complete a match in two solo tanks |
 | M05 Generic 1–4 player fleet lobby | COMPLETE (commit pending) | valid solo-tank layouts launch |
-| M06 Multiple Split-control tanks | NOT STARTED | all valid 1–4 player compositions launch and control correctly |
+| M05 Generic 1–4 player fleet lobby | COMPLETE (`5732fd0`) | valid solo-tank layouts launch |
+| M06 Multiple Split-control tanks | COMPLETE (commit pending) | all valid 1–4 player compositions launch and control correctly |
 | M07 Personal kill attribution and XP | NOT STARTED | killer receives XP; no other player receives/steals it |
 | M08 Live personal upgrades | NOT STARTED | four players may select independently while battle continues |
 | M09 Tank-owned relics | NOT STARTED | different tanks can develop different relic builds |
@@ -157,6 +158,12 @@ implementation report.
   to the new DOM (documented UI change). The chat e2e expectation was
   corrected to the authoritative 4-token burst math (5 messages in the
   window, not 6).
+- M06: `DriverInputRelayMessage` carries `tankId`; relay edge normalization
+  is per tank; the relay reaches only the gunner assigned to the same tank.
+- M06 critical fix: `broadcast`/`sendSerialized`/`broadcastSerialized` now
+  reach every connected player (previously only `room.driver`/`room.gunner`,
+  which silently dropped players 3–4); room cleanup keys on player count
+  rather than seat slots.
 
 ## Protocol and migration status
 
@@ -218,6 +225,11 @@ implementation report.
     restore, countdown invalidation on any layout change;
   - client: fleet lobby UI (tank cards, preset bar, claim/vacate/swap)
     following the active design system tokens.
+- M06 generalized split-control netcode by TankId: per-tank Driver relay
+  (server) with per-tank edge normalization, client-side relay filtering by
+  the local tank id, per-tank clear-input routing, and full 4-player
+  broadcasts. Two split crews and mixed split+solo compositions are covered
+  by unit and browser tests.
 
 ## Tests run and latest results
 
@@ -255,6 +267,12 @@ implementation report.
 - M05: `npm run build` — PASS.
 - M05: browser gates — `fleet-lobby.spec.ts` PASS, `fleet-two-solo.spec.ts`
   PASS, lobby seat/ready/chat/nickname specs PASS (5/5).
+- M06: `npm test` — 205/206 files pass; 1597/1606 tests pass (same
+  pre-existing failures; no new failures).
+- M06: `npm run build` — PASS.
+- M06: `e2e/fleet-two-crews.spec.ts` — PASS (four players, two split crews,
+  independent tank control). Combined browser gates 9/9 (excluding the
+  documented pre-existing reconnect spec).
 
 ## Browser/manual qualification performed
 
@@ -269,11 +287,11 @@ implementation report.
 
 ## Next exact task
 
-M06 — Multiple Split-control tanks:
-generalize the proven Driver/Gunner netcode by TankId so arbitrary valid
-Solo/Split combinations (one split + one solo, two split crews, split + two
-solo) launch and control correctly, with per-tank Driver relay, Gunner
-prediction, discrete action reliability, and authoritative correction.
+M07 — Personal kill attribution and XP:
+replace shared team XP with authoritative player-owned progression; capture
+CombatAttribution on every damage path (MG/cannon/dash/barrel/chain/delayed),
+owner-lock XP shards, per-player level curves and HUD, reconnect-restored
+progression, and prevent XP theft between fleet members.
 
 ## Authoritative files
 

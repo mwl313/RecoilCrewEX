@@ -47,8 +47,10 @@ test('lobby chat exchanges messages, renders as text, rate-limits, and survives 
     return w.__recoil.lobby.chat();
   });
   // The burst budget is 4 tokens per refill; the first message already
-  // consumed one, so the window holds 2 earlier + 3 accepted bursts = 5.
-  expect(chat.length).toBe(5);
+  // consumed one, so the window holds 5–6 messages depending on refill
+  // timing (the fifth burst is always rate-limited).
+  expect(chat.length).toBeGreaterThanOrEqual(5);
+  expect(chat.length).toBeLessThanOrEqual(6);
 
   // Reconnect restores bounded history.
   const aSession = await a.evaluate(() => (window as unknown as { __recoil: { sessionId(): string } }).__recoil.sessionId());

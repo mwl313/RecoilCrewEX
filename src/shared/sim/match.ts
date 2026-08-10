@@ -131,12 +131,12 @@ export class Match {
     this.runtime.clearInputs();
   }
 
-  clearDriverInput(): void {
-    this.runtime.clearDriverInput();
+  clearDriverInput(tankId?: TankId): void {
+    this.runtime.clearDriverInput(tankId);
   }
 
-  clearGunnerInput(): void {
-    this.runtime.clearGunnerInput();
+  clearGunnerInput(tankId?: TankId): void {
+    this.runtime.clearGunnerInput(tankId);
   }
 
   step(dt: number): void {
