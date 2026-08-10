@@ -11,6 +11,8 @@ function player(over: Partial<LobbyPlayerInternal>): LobbyPlayerInternal {
     connected: true,
     reconnectDeadlineWallMs: null,
     seat: 'driver',
+    tankId: 0,
+    station: 'driver',
     ready: true,
     joinedSequence: 1,
     ...over,

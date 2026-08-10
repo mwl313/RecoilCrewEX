@@ -46,6 +46,13 @@ export default defineConfig({
       env: { PORT: '8095', GAME_MODE: 'mode.mainStage', FLEET_DEV_PRESET: 'two-solo' },
     },
     {
+      command: 'node dist-server/index.js',
+      url: 'http://localhost:8094/?test=1',
+      reuseExistingServer: true,
+      timeout: 20_000,
+      env: { PORT: '8094', GAME_MODE: 'mode.mainStage' },
+    },
+    {
       command: 'npm run build:maplab && npx vite preview --config tools/maplab/vite.config.ts --port 8098',
       url: 'http://localhost:8098',
       reuseExistingServer: true,

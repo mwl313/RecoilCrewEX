@@ -1,4 +1,5 @@
 import type { ClientLobbyState, CrewSeat, LobbyChatMessage } from '../../shared/lobby/lobbyTypes';
+import type { FleetPresetId, FleetTankSlotView } from '../../shared/fleet/lobby';
 import { localization } from '../localization/localizationService';
 import type { LocalizationService } from '../localization/localizationTypes';
 
@@ -6,6 +7,11 @@ export interface LobbyViewCallbacks {
   onSelectSeat(seat: CrewSeat): void;
   onRequestRoleSwap(): void;
   onResolveRoleSwap(requestId: number, accept: boolean): void;
+  onSetFleetPreset(preset: FleetPresetId): void;
+  onClaimStation(tankId: number, station: 'solo' | 'driver' | 'gunner'): void;
+  onVacateStation(): void;
+  onRequestStationSwap(tankId: number, station: 'solo' | 'driver' | 'gunner'): void;
+  onResolveStationSwap(requestId: number, accept: boolean): void;
   onReadyToggle(): void;
   onSendChat(text: string): void;
   onLeave(): void;
@@ -41,6 +47,7 @@ export class LobbyView {
   private readonly chatInput: HTMLInputElement;
   private readonly hint: HTMLElement;
   private readonly readyButton: HTMLButtonElement;
+  private readonly presetHost: HTMLElement;
   private readonly code: HTMLElement;
   private readonly copyButton: HTMLButtonElement;
   private readonly leaveButton: HTMLButtonElement;
@@ -85,7 +92,8 @@ export class LobbyView {
     crew.dataset.i18nAria = 'ui.lobby.seatsAria';
     this.playersHost = el('div', 'lobby-players');
     this.playersHost.id = 'lobby-players';
-    crew.appendChild(this.playersHost);
+    this.presetHost = el('div', 'lobby-presets');
+    crew.append(this.presetHost, this.playersHost);
 
     const vehicle = el('div', 'lobby-vehicle-stage');
     vehicle.setAttribute('aria-hidden', 'true');
@@ -199,6 +207,132 @@ export class LobbyView {
   }
 
   private renderPlayers(state: ClientLobbyState): void {
+    this.playersHost.textContent = '';
+    const presets: FleetPresetId[] = ['sharedCrew', 'dualAssault', 'mixedCrew', 'twoCrews', 'fullSquadron'];
+    this.presetHost.textContent = '';
+    const isHost = state.hostPlayerId === this.localPlayerId;
+    const presetLabel: Record<FleetPresetId, string> = {
+      sharedCrew: 'SHARED CREW',
+      dualAssault: 'DUAL ASSAULT',
+      mixedCrew: 'MIXED CREW',
+      twoCrews: 'TWO CREWS',
+      fullSquadron: 'FULL SQUADRON',
+      custom: 'CUSTOM',
+    };
+    if (isHost) {
+      const label = el('small', 'lobby-presets__label', 'FLEET PRESET');
+      this.presetHost.appendChild(label);
+      for (const preset of presets) {
+        const button = el('button', 'ui-compact-action', presetLabel[preset]);
+        button.type = 'button';
+        button.classList.toggle('selected', state.fleet?.preset === preset);
+        button.addEventListener('click', () => this.cb.onSetFleetPreset(preset));
+        this.presetHost.appendChild(button);
+      }
+    }
+    const localPlayer = state.players.find((candidate) => candidate.playerId === this.localPlayerId) ?? null;
+    if (localPlayer?.station !== null && localPlayer?.tankId !== null && !isHost) {
+      const vacate = el('button', 'ui-compact-action', 'VACATE STATION');
+      vacate.type = 'button';
+      vacate.addEventListener('click', () => this.cb.onVacateStation());
+      this.presetHost.appendChild(vacate);
+    }
+    if (!state.fleet || state.fleet.tanks.length === 0) {
+      this.playersHost.appendChild(el('p', 'lobby-player__empty', this.i18n.t('ui.lobby.awaiting')));
+      return;
+    }
+    const tankLetter = ['A', 'B', 'C', 'D'];
+    state.fleet.tanks.forEach((tank, index) => {
+      this.playersHost.appendChild(this.renderTankCard(state, tank, tankLetter[index] ?? String(index + 1)));
+    });
+  }
+
+  private renderTankCard(state: ClientLobbyState, tank: FleetTankSlotView, letter: string): HTMLElement {
+    const card = el('article', 'lobby-player lobby-player--fleet');
+    card.dataset.tankId = String(tank.tankId);
+    const seatHeader = el('div', 'lobby-player__seat');
+    const roleLabel = tank.controlMode === 'solo' ? 'SOLO' : 'SPLIT';
+    seatHeader.append(
+      el('small', '', `TANK ${letter}`),
+      el('strong', '', roleLabel),
+    );
+    card.appendChild(seatHeader);
+    const stationsHost = el('div', 'lobby-fleet-stations');
+    for (const slot of tank.stations) {
+      const row = el('div', 'lobby-fleet-station');
+      const player = state.players.find((candidate) => candidate.playerId === slot.playerId) ?? null;
+      if (player) row.dataset.playerId = player.playerId;
+      const stationLabel = slot.station === 'solo' ? 'PILOT' : slot.station.toUpperCase();
+      const name = el('span', 'lobby-player__name');
+      name.textContent = player ? player.displayName : '—';
+      const badge = el('span', 'lobby-badge');
+      if (player) {
+        badge.classList.toggle('host', player.playerId === state.hostPlayerId);
+        badge.textContent = player.playerId === this.localPlayerId
+          ? this.i18n.t('ui.lobby.you')
+          : !player.connected
+            ? this.i18n.t('ui.lobby.reconnecting')
+            : player.ready
+              ? this.i18n.t('ui.status.ready')
+              : this.i18n.t('ui.lobby.standby');
+      } else {
+        badge.textContent = this.i18n.t('ui.lobby.open');
+      }
+      row.append(
+        el('small', 'lobby-fleet-station__role', stationLabel),
+        name,
+        badge,
+      );
+      if (player?.playerId === this.localPlayerId) row.dataset.you = 'true';
+      const me = state.players.find((candidate) => candidate.playerId === this.localPlayerId);
+      if (me && me.playerId !== slot.playerId && slot.playerId === null) {
+        const claim = el('button', 'ui-compact-action', 'CLAIM');
+        claim.id = `claim-${tank.tankId}-${slot.station}`;
+        claim.type = 'button';
+        claim.addEventListener('click', () => this.cb.onClaimStation(tank.tankId, slot.station));
+        row.appendChild(claim);
+      } else if (me && me.playerId === slot.playerId) {
+        const own = el('button', 'ui-compact-action selected', this.i18n.t('ui.lobby.yourRole'));
+        own.id = `station-${tank.tankId}-${slot.station}`;
+        own.type = 'button';
+        own.disabled = true;
+        row.appendChild(own);
+      } else if (me && player && me.playerId !== player.playerId) {
+        if (!state.roleSwap) {
+          const request = el('button', 'ui-compact-action', this.i18n.t('ui.lobby.requestSwap'));
+          request.id = `swap-${tank.tankId}-${slot.station}`;
+          request.type = 'button';
+          request.addEventListener('click', () => this.cb.onRequestStationSwap(tank.tankId, slot.station));
+          row.appendChild(request);
+        } else if (state.roleSwap.requestedByPlayerId === this.localPlayerId) {
+          const pending = el('button', 'ui-compact-action', this.i18n.t('ui.lobby.swapRequested'));
+          pending.id = 'swap-station-pending';
+          pending.type = 'button';
+          pending.disabled = true;
+          row.appendChild(pending);
+        } else if (state.roleSwap.targetPlayerId === this.localPlayerId) {
+          const accept = el('button', 'ui-compact-action selected', this.i18n.t('ui.lobby.acceptRole', { role: stationLabel }));
+          accept.id = 'accept-station-swap';
+          accept.type = 'button';
+          accept.addEventListener('click', () => this.cb.onResolveStationSwap(state.roleSwap!.requestId, true));
+          const decline = el('button', 'ui-compact-action', this.i18n.t('ui.lobby.decline'));
+          decline.id = 'decline-station-swap';
+          decline.type = 'button';
+          decline.addEventListener('click', () => this.cb.onResolveStationSwap(state.roleSwap!.requestId, false));
+          row.append(accept, decline);
+        }
+      }
+      stationsHost.appendChild(row);
+    }
+    card.appendChild(stationsHost);
+    return card;
+  }
+
+  /*
+   * Legacy two-seat rendering retained for classic rooms that have no fleet
+   * layout (older fixtures/tests); fleet mode uses the tank cards above.
+   */
+  private renderLegacyPlayers(state: ClientLobbyState): void {
     this.playersHost.textContent = '';
     const orderedSeats: CrewSeat[] = ['driver', 'gunner'];
     const localPlayer = state.players.find((candidate) => candidate.playerId === this.localPlayerId) ?? null;

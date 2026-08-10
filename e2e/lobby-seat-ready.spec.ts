@@ -82,9 +82,9 @@ test('both players see names, YOU only on their own card, and seats/ready start 
   await expect(gunner.locator('[data-you="true"]')).toHaveCount(1);
 
   // The Gunner requests the occupied Driver role and the Driver explicitly accepts.
-  await gunner.click('#request-role-swap');
-  await expect(driver.locator('#accept-role-swap')).toBeVisible();
-  await driver.click('#accept-role-swap');
+  await gunner.click('#swap-0-driver');
+  await expect(driver.locator('#accept-station-swap')).toBeVisible();
+  await driver.click('#accept-station-swap');
   await gunner.waitForTimeout(200);
   const swapped = await gunner.evaluate(() => {
     const w = window as unknown as {

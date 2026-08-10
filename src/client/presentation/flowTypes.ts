@@ -22,6 +22,11 @@ export interface AppFlowHandlers {
   onLobbySeat(seat: CrewSeat): void;
   onLobbyRequestRoleSwap(): void;
   onLobbyResolveRoleSwap(requestId: number, accept: boolean): void;
+  onLobbySetFleetPreset(preset: string): void;
+  onLobbyClaimStation(tankId: number, station: string): void;
+  onLobbyVacateStation(): void;
+  onLobbyRequestStationSwap(tankId: number, station: string): void;
+  onLobbyResolveStationSwap(requestId: number, accept: boolean): void;
   onLobbyReadyToggle(): void;
   onLobbyChatSend(text: string): void;
   onCopyRoomCode(code: string): void;

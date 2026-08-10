@@ -46,7 +46,35 @@
 }
 .lobby-v2.lobby-screen .lobby-body { position: absolute; inset: 22% 4% 23%; display: block; width: auto; max-width: none; margin: 0; }
 .lobby-crew { position: absolute; inset: 0; }
-.lobby-players { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: center; }
+.lobby-presets {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0 12px;
+}
+.lobby-presets__label {
+  color: var(--ui-muted);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  margin-right: 4px;
+}
+.lobby-players {
+  position: absolute;
+  inset: 52px 0 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+  align-content: center;
+}
 
 .lobby-v2.lobby-screen .lobby-player {
   position: relative;

@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LobbyView } from '../../src/client/lobby/lobbyView';
 import type { ClientLobbyState, LobbyChatMessage } from '../../src/shared/lobby/lobbyTypes';
+import { emptyFleetLobby } from '../../src/shared/fleet/lobby';
 
 const mounted: LobbyView[] = [];
 function callbacks() {
@@ -9,6 +10,11 @@ function callbacks() {
     onSelectSeat: () => undefined,
     onRequestRoleSwap: () => undefined,
     onResolveRoleSwap: () => undefined,
+    onSetFleetPreset: () => undefined,
+    onClaimStation: () => undefined,
+    onVacateStation: () => undefined,
+    onRequestStationSwap: () => undefined,
+    onResolveStationSwap: () => undefined,
     onReadyToggle: () => undefined,
     onSendChat: () => undefined,
     onLeave: () => undefined,
@@ -21,19 +27,23 @@ afterEach(() => {
 });
 
 function makeState(over: Partial<ClientLobbyState> = {}): ClientLobbyState {
+  const fleet = emptyFleetLobby('sharedCrew');
+  fleet.tanks[0].stations[0].playerId = 'host';
+  fleet.tanks[0].stations[1].playerId = 'guest';
   return {
     revision: 1,
     roomCode: 'ABC123',
     phase: 'lobby',
     hostPlayerId: 'host',
     players: [
-      { playerId: 'host', displayName: 'TurboToad07', connected: true, reconnecting: false, seat: 'driver', ready: true },
-      { playerId: 'guest', displayName: 'TurboToad07', connected: true, reconnecting: false, seat: 'gunner', ready: false },
+      { playerId: 'host', displayName: 'TurboToad07', connected: true, reconnecting: false, seat: 'driver', tankId: 0, station: 'driver', ready: true },
+      { playerId: 'guest', displayName: 'TurboToad07', connected: true, reconnecting: false, seat: 'gunner', tankId: 0, station: 'gunner', ready: false },
     ],
-    settings: { gameplayType: 'sharedTank', modeId: 'mode.demoScoreAttack' },
+    settings: { gameplayType: 'fleet', modeId: 'mode.demoScoreAttack' },
     countdownEndsAtWallMs: null,
     startEligibility: { eligible: false, reason: 'player_not_ready' },
     roleSwap: null,
+    fleet,
     ...over,
   };
 }
@@ -72,9 +82,9 @@ describe('lobby09 presentation', () => {
     view.update(makeState(), [], 'host');
     expect(container.querySelector('#lobby-start-hint')!.textContent).toBe('A player is not ready yet');
     expect(container.querySelectorAll('.lobby-badge.host').length).toBe(1);
-    expect(container.querySelector('#seat-driver')).not.toBeNull();
-    expect(container.querySelector('#seat-driver')!.textContent).toBe('YOUR ROLE');
-    expect(container.querySelector('#request-role-swap')).not.toBeNull();
+    expect(container.querySelector('#station-0-driver')).not.toBeNull();
+    expect(container.querySelector('#station-0-driver')!.textContent).toBe('YOUR ROLE');
+    expect(container.querySelector('#swap-0-gunner')).not.toBeNull();
     expect(container.querySelector('#lobby-ready')!.textContent).toContain('READY');
   });
 
@@ -105,12 +115,16 @@ describe('lobby09 presentation', () => {
         targetPlayerId: 'guest',
         requestedBySeat: 'driver',
         requestedSeat: 'gunner',
+        requestedByTankId: 0,
+        requestedByStation: 'driver',
+        requestedTankId: 0,
+        requestedStation: 'gunner',
       },
       startEligibility: { eligible: false, reason: 'role_swap_pending' },
     }), [], 'guest');
-    expect(container.querySelector('#accept-role-swap')?.textContent).toContain('BECOME DRIVER');
-    expect(container.querySelector('#decline-role-swap')).not.toBeNull();
-    expect(container.querySelector('#request-role-swap')).toBeNull();
+    expect(container.querySelector('#accept-station-swap')?.textContent).toContain('DRIVER');
+    expect(container.querySelector('#decline-station-swap')).not.toBeNull();
+    expect(container.querySelector('#swap-0-driver')).toBeNull();
   });
 
   it('uses directional lifecycle classes for crew entrance and dismissal', () => {

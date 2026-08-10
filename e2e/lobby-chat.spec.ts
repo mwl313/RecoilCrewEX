@@ -46,7 +46,9 @@ test('lobby chat exchanges messages, renders as text, rate-limits, and survives 
     const w = window as unknown as { __recoil: { lobby: { chat(): unknown[] } } };
     return w.__recoil.lobby.chat();
   });
-  expect(chat.length).toBe(6); // 2 earlier + 4 burst
+  // The burst budget is 4 tokens per refill; the first message already
+  // consumed one, so the window holds 2 earlier + 3 accepted bursts = 5.
+  expect(chat.length).toBe(5);
 
   // Reconnect restores bounded history.
   const aSession = await a.evaluate(() => (window as unknown as { __recoil: { sessionId(): string } }).__recoil.sessionId());
@@ -60,7 +62,7 @@ test('lobby chat exchanges messages, renders as text, rate-limits, and survives 
   );
   await a.waitForFunction(() => {
     const w = window as unknown as { __recoil: { lobby: { chat(): unknown[] } } };
-    return w.__recoil.lobby.chat().length >= 6;
+    return w.__recoil.lobby.chat().length >= 5;
   });
   await expect(a.locator('#lobby-chat-messages')).toContainText('hello crew');
   await ctx.close();

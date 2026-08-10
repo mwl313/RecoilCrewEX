@@ -234,6 +234,21 @@ hud.bind({
   onLobbyResolveRoleSwap: (requestId, accept) => {
     net.send({ t: 'lobbyResolveRoleSwap', requestId, accept, lobbyRevision: lobbyState?.revision ?? 0 });
   },
+  onLobbySetFleetPreset: (preset) => {
+    net.send({ t: 'lobbySetFleetPreset', preset, lobbyRevision: lobbyState?.revision ?? 0 });
+  },
+  onLobbyClaimStation: (tankId, station) => {
+    net.send({ t: 'lobbyClaimStation', tankId, station, lobbyRevision: lobbyState?.revision ?? 0 });
+  },
+  onLobbyVacateStation: () => {
+    net.send({ t: 'lobbyVacateStation', lobbyRevision: lobbyState?.revision ?? 0 });
+  },
+  onLobbyRequestStationSwap: (tankId, station) => {
+    net.send({ t: 'lobbyRequestStationSwap', tankId, station, lobbyRevision: lobbyState?.revision ?? 0 });
+  },
+  onLobbyResolveStationSwap: (requestId, accept) => {
+    net.send({ t: 'lobbyResolveStationSwap', requestId, accept, lobbyRevision: lobbyState?.revision ?? 0 });
+  },
   onLobbyReadyToggle: () => {
     const me = lobbyState?.players.find((p) => p.playerId === localPlayerId);
     net.send({ t: 'lobbyReadySet', ready: !(me?.ready ?? false), lobbyRevision: lobbyState?.revision ?? 0 });

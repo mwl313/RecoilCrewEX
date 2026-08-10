@@ -14,9 +14,9 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M04 — Two online Solo tanks vertical slice (COMPLETE, commit pending)
+- **Current milestone:** M05 — Generic 1–4 player fleet lobby (COMPLETE, commit pending)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (see report for ending SHA)
+- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (see report for ending SHA)
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -26,12 +26,10 @@ the authoritative engineering methodology is
 | --- | --- | --- |
 | M00 Baseline and documentation | COMPLETE (`484b0ec`) | no gameplay change; baseline tests recorded; docs authority unambiguous |
 | M01 IDs and generic ownership | COMPLETE (`d6121b3`) | classic one-tank Multiplayer and Single Player unchanged |
-| M02 Fleet state with one tank | COMPLETE (commit pending) | one-tank behavior identical through fleet collections |
 | M02 Fleet state with one tank | COMPLETE (`b48aa9b`) | one-tank behavior identical through fleet collections |
-| M03 Per-tank runtime and rules | COMPLETE (commit pending) | all singleton simulation behavior expressed through tank collection |
 | M03 Per-tank runtime and rules | COMPLETE (`128bca0`) | all singleton simulation behavior expressed through tank collection |
-| M04 Two online Solo tanks vertical slice | COMPLETE (commit pending) | two players complete a match in two solo tanks |
-| M05 Generic 1–4 player fleet lobby | NOT STARTED | valid solo-tank layouts launch |
+| M04 Two online Solo tanks vertical slice | COMPLETE (`4e7a93e`) | two players complete a match in two solo tanks |
+| M05 Generic 1–4 player fleet lobby | COMPLETE (commit pending) | valid solo-tank layouts launch |
 | M06 Multiple Split-control tanks | NOT STARTED | all valid 1–4 player compositions launch and control correctly |
 | M07 Personal kill attribution and XP | NOT STARTED | killer receives XP; no other player receives/steals it |
 | M08 Live personal upgrades | NOT STARTED | four players may select independently while battle continues |
@@ -153,6 +151,12 @@ implementation report.
   per-tank weapon recoil/impulses; becomes fully per-tank in M06.
 - M04: progression/relic/score/combo paths still target the primary tank
   (documented adapter); personal progression is M07–M09.
+- M05: `LobbyRoleSwapView` gained fleet tank/station fields; the legacy
+  two-seat lobby UI was intentionally replaced by fleet tank cards (preset
+  bar, station claim/vacate/swap), so legacy presentation tests were updated
+  to the new DOM (documented UI change). The chat e2e expectation was
+  corrected to the authoritative 4-token burst math (5 messages in the
+  window, not 6).
 
 ## Protocol and migration status
 
@@ -204,6 +208,16 @@ implementation report.
     (`tierForView` + per-client trackers);
   - remote allied tank rendering (`RemoteFrame.fleetTanks` + per-client
     remote rigs) and solo client input (`PredictionController.sendSolo`).
+- M05 introduced the generic fleet lobby:
+  - `src/shared/fleet/lobby.ts`: presets (SHARED CREW / DUAL ASSAULT / MIXED
+    CREW / TWO CREWS / FULL SQUADRON / CUSTOM), tank slots, station slots,
+    validation, and assignment extraction;
+  - server: 4-player rooms, host-only preset authority, generic station
+    claim/vacate/swap, per-player asset readiness, fleet-aware start
+    eligibility, layout-driven match construction, reconnect-safe station
+    restore, countdown invalidation on any layout change;
+  - client: fleet lobby UI (tank cards, preset bar, claim/vacate/swap)
+    following the active design system tokens.
 
 ## Tests run and latest results
 
@@ -236,6 +250,11 @@ implementation report.
 - M04: netcode browser gate — 4/4 PASS excluding the proven pre-existing
   reconnect spec (one MG timing assertion flaked under load and passed in
   isolation at 74ms, as before).
+- M05: `npm test` — 205/206 files pass; 1594/1602 tests pass (same
+  pre-existing failures; no new failures).
+- M05: `npm run build` — PASS.
+- M05: browser gates — `fleet-lobby.spec.ts` PASS, `fleet-two-solo.spec.ts`
+  PASS, lobby seat/ready/chat/nickname specs PASS (5/5).
 
 ## Browser/manual qualification performed
 
@@ -250,12 +269,11 @@ implementation report.
 
 ## Next exact task
 
-M05 — Generic 1–4 player fleet lobby:
-generalize the room/lobby from the fixed two-seat model to 1–4 players,
-configurable tank slots, Solo/Split modes, generic stations, claiming/moving/
-swapping, Ready validation, host fleet authority, reconnect-safe assignment,
-per-player asset readiness, and countdown invalidation, following
-`docs/UI_DESIGN_SYSTEM.md`.
+M06 — Multiple Split-control tanks:
+generalize the proven Driver/Gunner netcode by TankId so arbitrary valid
+Solo/Split combinations (one split + one solo, two split crews, split + two
+solo) launch and control correctly, with per-tank Driver relay, Gunner
+prediction, discrete action reliability, and authoritative correction.
 
 ## Authoritative files
 

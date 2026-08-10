@@ -7,6 +7,15 @@ import type { ContentPack } from '../shared/content/contentPack';
 import type { DriverInput, GunnerInput, MatchResults, ModifierId, Role } from '../shared/types';
 import type { PlayerAssignment, PlayerId, TankId, TankStation } from '../shared/fleet/ownership';
 import { FLEET_DEFAULT_TANK_ID, roleToStation } from '../shared/fleet/ownership';
+import type { FleetLobbyView } from '../shared/fleet/lobby';
+import {
+  emptyFleetLobby,
+  fleetLobbyAssignments,
+  isFleetPreset,
+  isFleetStation,
+  validateFleetLobby,
+  type FleetPresetId,
+} from '../shared/fleet/lobby';
 import { SNAPSHOT_INTERVAL, NET_TUNING } from '../shared/net/tuning';
 import { HordeReplicationTracker } from '../shared/net/horde/hordeReplication';
 import type { HordeWaveState } from '../shared/net/horde/hordeProtocol';
@@ -25,7 +34,7 @@ import type {
   LobbyPlayerInternal,
   LobbyRoleSwapView,
 } from '../shared/lobby/lobbyTypes';
-import { LOBBY_CHAT_BURST, LOBBY_CHAT_MAX_MESSAGES, LOBBY_CHAT_REFILL_SECONDS, LOBBY_COUNTDOWN_SECONDS } from '../shared/lobby/lobbyTypes';
+import { LOBBY_CHAT_BURST, LOBBY_CHAT_MAX_MESSAGES, LOBBY_CHAT_REFILL_SECONDS, LOBBY_COUNTDOWN_SECONDS, LOBBY_MAX_PLAYERS } from '../shared/lobby/lobbyTypes';
 import { computeStartEligibility } from '../shared/lobby/lobbyEligibility';
 import { isCrewSeat, seatConflict, validateChatText } from '../shared/lobby/lobbyValidation';
 import { validateNickname } from '../shared/lobby/nicknameValidation';
@@ -90,7 +99,10 @@ export interface Room {
   loadingT: number;
   /** Match id reserved before the countdown so run selection is stable. */
   pendingMatchId: string | null;
-  assetReady: { driver: boolean; gunner: boolean };
+  /** Fleet M05: per-player asset readiness. */
+  assetReady: Map<string, boolean>;
+  /** Fleet M05: authoritative fleet lobby layout (host-owned). */
+  fleetLobby: FleetLobbyView;
   countdownEndsAtWallMs: number | null;
   chat: LobbyChatMessage[];
   chatSequence: number;
@@ -228,6 +240,16 @@ function resolveRequestTankId(rawTankId: unknown, client: Client): TankId | null
   return rawTankId;
 }
 
+/** First empty station in tank/station order (fleet M05). */
+function firstOpenStation(room: Room): { tankId: TankId; station: TankStation } | null {
+  for (const tank of room.fleetLobby.tanks) {
+    for (const slot of tank.stations) {
+      if (slot.playerId === null) return { tankId: tank.tankId, station: slot.station };
+    }
+  }
+  return null;
+}
+
 const GUNNER_ACTIONS: readonly GunnerActionType[] = [
   'mgStart',
   'mgStop',
@@ -326,6 +348,8 @@ export class RoomManager {
           connected: true,
           reconnectDeadlineWallMs: null,
           seat: 'driver',
+          tankId: FLEET_DEFAULT_TANK_ID,
+          station: 'driver',
           ready: false,
           joinedSequence: 1,
         },
@@ -337,7 +361,8 @@ export class RoomManager {
       lobbyPhase: 'lobby',
       loadingT: 0,
       pendingMatchId: null,
-      assetReady: { driver: false, gunner: false },
+      assetReady: new Map(),
+      fleetLobby: emptyFleetLobby('sharedCrew'),
       countdownEndsAtWallMs: null,
       chat: [],
       chatSequence: 0,
@@ -364,6 +389,14 @@ export class RoomManager {
     client.room = room;
     this.rooms.set(code, room);
     this.clients.set(client.id, client);
+    const hostSlot = firstOpenStation(room);
+    if (hostSlot) {
+      const slot = room.fleetLobby.tanks
+        .find((t) => t.tankId === hostSlot.tankId)
+        ?.stations.find((s) => s.station === hostSlot.station);
+      if (slot) slot.playerId = playerId;
+    }
+    room.assetReady.set(playerId, false);
     const lobby = this.buildLobbyState(room);
     this.send(client, {
       t: 'created',
@@ -383,6 +416,7 @@ export class RoomManager {
       phase: 'lobby',
       lobby,
       chat: room.chat,
+      fleet: room.fleetLobby,
     });
     return client;
   }
@@ -394,22 +428,23 @@ export class RoomManager {
       this.sendWithSocket(socket, { t: 'error', code: 'not_found', message: `No crew found with code ${code}. Check the code and try again.` });
       throw new Error('room not found');
     }
-    if (room.gunner && room.gunner.socket) {
-      this.sendWithSocket(socket, { t: 'error', code: 'full', message: 'That crew already has a Gunner.' });
-      throw new Error('room full');
-    }
     if (room.phase !== 'lobby') {
       // Allow joining only while waiting; an in-progress crew cannot be joined.
       this.sendWithSocket(socket, { t: 'error', code: 'started', message: 'That crew is already in a round.' });
       throw new Error('room started');
     }
     const playerId = randomId();
+    const openSlot = firstOpenStation(room);
+    if (!openSlot) {
+      this.sendWithSocket(socket, { t: 'error', code: 'full', message: 'No open fleet station remains.' });
+      throw new Error('room full');
+    }
     const client: Client = {
       id: randomId(),
       sessionId: randomId(),
       playerId,
-      tankId: FLEET_DEFAULT_TANK_ID,
-      station: 'gunner',
+      tankId: openSlot.tankId,
+      station: openSlot.station,
       role: 'gunner',
       room,
       socket,
@@ -420,8 +455,8 @@ export class RoomManager {
       disconnectedAt: null,
       graceLeft: 0,
     };
-    if (room.players.length >= 2) {
-      this.sendWithSocket(socket, { t: 'error', code: 'full', message: 'That crew already has two players.' });
+    if (room.players.length >= LOBBY_MAX_PLAYERS) {
+      this.sendWithSocket(socket, { t: 'error', code: 'full', message: 'That crew already has four players.' });
       throw new Error('room full');
     }
     room.gunner = client;
@@ -433,10 +468,18 @@ export class RoomManager {
       connected: true,
       reconnectDeadlineWallMs: null,
       seat: 'gunner',
+      tankId: openSlot.tankId,
+      station: openSlot.station,
       ready: false,
       joinedSequence: room.players.reduce((max, p) => Math.max(max, p.joinedSequence), 0) + 1,
     });
     room.lobbyRevision++;
+    room.fleetLobby.revision = room.lobbyRevision;
+    const slot = room.fleetLobby.tanks
+      .find((t) => t.tankId === openSlot.tankId)
+      ?.stations.find((s) => s.station === openSlot.station);
+    if (slot) slot.playerId = playerId;
+    room.assetReady.set(playerId, false);
     this.clients.set(client.id, client);
     const lobby = this.buildLobbyState(room);
     this.send(client, {
@@ -447,17 +490,18 @@ export class RoomManager {
       playerId,
       displayName: normalizedName,
       seat: 'gunner',
-      tankId: FLEET_DEFAULT_TANK_ID,
+      tankId: openSlot.tankId,
       assignment: {
         playerId,
-        tankId: FLEET_DEFAULT_TANK_ID,
-        station: 'gunner',
+        tankId: openSlot.tankId,
+        station: openSlot.station,
       },
       hostPlayerId: room.hostPlayerId,
       phase: room.phase,
       sequenceBaseline: { inputSeq: client.inputSeq, actionSeq: client.actionSeq },
       lobby,
       chat: room.chat,
+      fleet: room.fleetLobby,
     });
     this.broadcastLobby(room);
     this.broadcastPeers(room);
@@ -494,6 +538,8 @@ export class RoomManager {
       // Restore seat → match slot references (unchanged client role).
       if (player.seat === 'driver') room.driver = candidate;
       else if (player.seat === 'gunner') room.gunner = candidate;
+      candidate.tankId = player.tankId ?? FLEET_DEFAULT_TANK_ID;
+      candidate.station = player.station ?? roleToStation(player.seat);
       this.cancelCountdown(room, 'reconnect');
       room.lobbyRevision++;
       const lobby = this.buildLobbyState(room);
@@ -509,7 +555,7 @@ export class RoomManager {
         assignment: {
           playerId: player.playerId,
           tankId: candidate.tankId,
-          station: player.seat,
+          station: candidate.station,
         },
         hostPlayerId: room.hostPlayerId,
         phase: room.phase,
@@ -526,6 +572,7 @@ export class RoomManager {
           : {}),
         lobby,
         chat: room.chat,
+        fleet: room.fleetLobby,
       });
       this.broadcastLobby(room);
       this.broadcastPeers(room);
@@ -598,6 +645,64 @@ export class RoomManager {
       }
       const revision = typeof raw.lobbyRevision === 'number' ? raw.lobbyRevision : room.lobbyRevision;
       const result = this.handleLobbySeat(client, seat, revision);
+      if (!result.accepted && result.reason) {
+        this.send(client, { t: 'error', code: result.reason, message: result.message });
+      }
+      return;
+    }
+    if (t === 'lobbySetFleetPreset') {
+      if (room.phase !== 'lobby' && room.phase !== 'countdown') return;
+      const revision = typeof raw.lobbyRevision === 'number' ? raw.lobbyRevision : room.lobbyRevision;
+      const preset = isFleetPreset(raw.preset) ? raw.preset : undefined;
+      if (!preset) return;
+      if (client.playerId !== room.hostPlayerId) {
+        this.send(client, { t: 'error', code: 'host_only', message: 'Only the host can change the fleet layout.' });
+        return;
+      }
+      const result = this.handleFleetPreset(room, preset, revision);
+      if (!result.accepted && result.reason) {
+        this.send(client, { t: 'error', code: result.reason, message: result.message });
+      }
+      return;
+    }
+    if (t === 'lobbyClaimStation') {
+      if (room.phase !== 'lobby' && room.phase !== 'countdown') return;
+      const revision = typeof raw.lobbyRevision === 'number' ? raw.lobbyRevision : room.lobbyRevision;
+      const tankId = typeof raw.tankId === 'number' ? raw.tankId : -1;
+      const station = isFleetStation(raw.station) ? raw.station : undefined;
+      if (station === undefined) return;
+      const result = this.handleClaimStation(client, tankId, station, revision);
+      if (!result.accepted && result.reason) {
+        this.send(client, { t: 'error', code: result.reason, message: result.message });
+      }
+      return;
+    }
+    if (t === 'lobbyVacateStation') {
+      if (room.phase !== 'lobby' && room.phase !== 'countdown') return;
+      const revision = typeof raw.lobbyRevision === 'number' ? raw.lobbyRevision : room.lobbyRevision;
+      const result = this.handleVacateStation(client, revision);
+      if (!result.accepted && result.reason) {
+        this.send(client, { t: 'error', code: result.reason, message: result.message });
+      }
+      return;
+    }
+    if (t === 'lobbyRequestStationSwap') {
+      if (room.phase !== 'lobby' && room.phase !== 'countdown') return;
+      const revision = typeof raw.lobbyRevision === 'number' ? raw.lobbyRevision : room.lobbyRevision;
+      const tankId = typeof raw.tankId === 'number' ? raw.tankId : -1;
+      const station = isFleetStation(raw.station) ? raw.station : undefined;
+      if (station === undefined) return;
+      const result = this.handleRequestStationSwap(client, tankId, station, revision);
+      if (!result.accepted && result.reason) {
+        this.send(client, { t: 'error', code: result.reason, message: result.message });
+      }
+      return;
+    }
+    if (t === 'lobbyResolveStationSwap') {
+      if (room.phase !== 'lobby' && room.phase !== 'countdown') return;
+      const revision = typeof raw.lobbyRevision === 'number' ? raw.lobbyRevision : room.lobbyRevision;
+      const requestId = typeof raw.requestId === 'number' ? raw.requestId : -1;
+      const result = this.handleResolveStationSwap(client, requestId, raw.accept === true, revision);
       if (!result.accepted && result.reason) {
         this.send(client, { t: 'error', code: result.reason, message: result.message });
       }
@@ -696,8 +801,13 @@ export class RoomManager {
           return;
         }
       }
-      room.assetReady[client.role] = true;
-      if (room.assetReady.driver && room.assetReady.gunner) this.beginCountdown(room);
+      const player = room.players.find((p) => p.sessionId === client.sessionId);
+      if (!player) return;
+      room.assetReady.set(player.playerId, true);
+      const allConnectedReady = room.players
+        .filter((p) => p.connected)
+        .every((p) => room.assetReady.get(p.playerId) === true);
+      if (allConnectedReady) this.beginCountdown(room);
       return;
     }
     if (t === 'testDamageEnemyByDef') {
@@ -877,6 +987,7 @@ export class RoomManager {
           const eligibility = computeStartEligibility({
             players: room.players,
             contentAvailable: this.contentAvailable(),
+            fleet: room.fleetLobby,
           });
           if (eligibility.eligible) {
             this.broadcast(room, { t: 'countdown', n: 0 });
@@ -967,11 +1078,7 @@ export class RoomManager {
           tankId: index,
           station: 'solo' as const,
         }))
-      : room.players.map((p) => ({
-          playerId: p.playerId,
-          tankId: FLEET_DEFAULT_TANK_ID,
-          station: p.seat,
-        }));
+      : fleetLobbyAssignments(room.fleetLobby);
     for (const player of room.players) {
       const assignment = assignments.find((a) => a.playerId === player.playerId);
       const client = [...this.clients.values()].find(
@@ -1013,21 +1120,19 @@ export class RoomManager {
     if (room.content) startMsg.content = room.content;
     if (room.arenaSession) startMsg.arena = room.arenaSession.metadata;
     this.broadcast(room, startMsg);
-    if (twoSolo) {
-      // M04 dev slice: tell each client its authoritative tank/station.
-      for (const player of room.players) {
-        const assignment = assignments.find((a) => a.playerId === player.playerId);
-        const client = [...this.clients.values()].find(
-          (candidate) => candidate.room === room && candidate.sessionId === player.sessionId,
-        );
-        if (client?.socket && assignment) {
-          this.send(client, {
-            t: 'assignment',
-            playerId: player.playerId,
-            tankId: assignment.tankId,
-            station: assignment.station,
-          });
-        }
+    // Tell each client its authoritative tank/station (M04/M05).
+    for (const player of room.players) {
+      const assignment = assignments.find((a) => a.playerId === player.playerId);
+      const client = [...this.clients.values()].find(
+        (candidate) => candidate.room === room && candidate.sessionId === player.sessionId,
+      );
+      if (client?.socket && assignment) {
+        this.send(client, {
+          t: 'assignment',
+          playerId: player.playerId,
+          tankId: assignment.tankId,
+          station: assignment.station,
+        });
       }
     }
     this.broadcastSnapshot(room);
@@ -1165,6 +1270,7 @@ export class RoomManager {
       players: room.players,
       contentAvailable: this.contentAvailable(),
       roleSwapPending: room.roleSwap !== null,
+      fleet: room.fleetLobby,
     });
     return {
       revision: room.lobbyRevision,
@@ -1177,12 +1283,15 @@ export class RoomManager {
         connected: p.connected,
         reconnecting: !p.connected,
         seat: p.seat,
+        tankId: p.tankId,
+        station: p.station,
         ready: p.ready,
       })),
-      settings: { gameplayType: 'sharedTank', modeId: this.contentMeta?.modeId ?? 'mode.demoScoreAttack' },
+      settings: { gameplayType: 'fleet', modeId: this.contentMeta?.modeId ?? 'mode.demoScoreAttack' },
       countdownEndsAtWallMs: room.countdownEndsAtWallMs,
       startEligibility: eligibility,
       roleSwap: room.roleSwap,
+      fleet: room.fleetLobby,
     };
   }
 
@@ -1200,7 +1309,7 @@ export class RoomManager {
     room.countdownT = 0;
     room.loadingT = 0;
     room.pendingMatchId = null;
-    room.assetReady = { driver: false, gunner: false };
+    room.assetReady = new Map(room.players.map((p) => [p.playerId, false]));
     void reason;
     this.broadcastLobby(room);
   }
@@ -1233,7 +1342,7 @@ export class RoomManager {
     room.lobbyPhase = 'lobby';
     room.loadingT = 0;
     room.pendingMatchId = matchId;
-    room.assetReady = { driver: false, gunner: false };
+    room.assetReady = new Map(room.players.map((p) => [p.playerId, false]));
     room.lastCountdownShown = 3;
     this.broadcast(room, {
       t: 'runConfig',
@@ -1258,7 +1367,7 @@ export class RoomManager {
     room.countdownT = LOBBY_COUNTDOWN_SECONDS;
     room.lastCountdownShown = 3;
     room.loadingT = 0;
-    room.assetReady = { driver: false, gunner: false };
+    room.assetReady = new Map(room.players.map((p) => [p.playerId, false]));
     const msg: Record<string, unknown> = { t: 'countdown', n: 3 };
     if (modifier !== undefined) msg.modifier = modifier;
     this.broadcast(room, msg);
@@ -1329,6 +1438,10 @@ export class RoomManager {
       targetPlayerId: target.playerId,
       requestedBySeat: player.seat,
       requestedSeat: target.seat,
+      requestedByTankId: player.tankId,
+      requestedByStation: player.station,
+      requestedTankId: target.tankId,
+      requestedStation: target.station,
     };
     for (const p of room.players) p.ready = false;
     this.cancelCountdown(room, 'role_swap_request');
@@ -1370,9 +1483,7 @@ export class RoomManager {
       this.broadcastLobby(room);
       return { accepted: false, reason: 'swap_invalid', message: 'Crew roles changed before the swap could complete.' };
     }
-    const requesterSeat = requester.seat;
-    requester.seat = player.seat;
-    player.seat = requesterSeat;
+    this.swapPlayerAssignments(room, requester, player);
     room.roleSwap = null;
     for (const p of room.players) p.ready = false;
     this.syncRoomSeatOwners(room);
@@ -1380,6 +1491,241 @@ export class RoomManager {
     room.lobbyRevision++;
     this.broadcastLobby(room);
     return { accepted: true };
+  }
+
+  /** A player requests the station currently owned by another player. */
+  private handleRequestStationSwap(
+    client: Client,
+    tankId: TankId,
+    station: TankStation,
+    revision: number,
+  ): { accepted: boolean; reason?: string; message?: string } {
+    const room = client.room;
+    const player = room?.players.find((p) => p.sessionId === client.sessionId);
+    if (!room || !player) return { accepted: false, reason: 'no_room' };
+    if (room.phase !== 'lobby' && room.phase !== 'countdown') {
+      return { accepted: false, reason: 'not_lobby', message: 'Stations can only change before the match starts.' };
+    }
+    if (typeof revision !== 'number' || revision < room.lobbyRevision) {
+      return { accepted: false, reason: 'stale', message: 'Lobby state changed; refresh and try again.' };
+    }
+    if (room.roleSwap) {
+      return { accepted: false, reason: 'swap_pending', message: 'A station swap is already awaiting a response.' };
+    }
+    const target = room.players.find(
+      (candidate) =>
+        candidate.playerId !== player.playerId &&
+        candidate.connected &&
+        candidate.tankId === tankId &&
+        candidate.station === station,
+    );
+    if (!target) {
+      return { accepted: false, reason: 'no_swap_target', message: 'That station is not occupied by a connected crew member.' };
+    }
+    if (player.tankId === null || player.station === null) {
+      return { accepted: false, reason: 'no_station', message: 'Claim a station before requesting a swap.' };
+    }
+    room.roleSwap = {
+      requestId: ++room.roleSwapSequence,
+      requestedByPlayerId: player.playerId,
+      targetPlayerId: target.playerId,
+      requestedBySeat: player.seat,
+      requestedSeat: target.seat,
+      requestedByTankId: player.tankId,
+      requestedByStation: player.station,
+      requestedTankId: tankId,
+      requestedStation: station,
+    };
+    for (const p of room.players) p.ready = false;
+    this.cancelCountdown(room, 'station_swap_request');
+    room.lobbyRevision++;
+    this.broadcastLobby(room);
+    return { accepted: true };
+  }
+
+  private handleResolveStationSwap(
+    client: Client,
+    requestId: number,
+    accept: boolean,
+    revision: number,
+  ): { accepted: boolean; reason?: string; message?: string } {
+    const room = client.room;
+    const player = room?.players.find((p) => p.sessionId === client.sessionId);
+    if (!room || !player) return { accepted: false, reason: 'no_room' };
+    if (typeof revision !== 'number' || revision < room.lobbyRevision) {
+      return { accepted: false, reason: 'stale', message: 'Lobby state changed; refresh and try again.' };
+    }
+    const pending = room.roleSwap;
+    if (!pending || pending.requestId !== requestId) {
+      return { accepted: false, reason: 'swap_missing', message: 'That station swap is no longer pending.' };
+    }
+    if (pending.targetPlayerId !== player.playerId) {
+      return { accepted: false, reason: 'swap_forbidden', message: 'Only the requested crew member can answer this swap.' };
+    }
+    if (!accept) {
+      room.roleSwap = null;
+      room.lobbyRevision++;
+      this.broadcastLobby(room);
+      return { accepted: true };
+    }
+    const requester = room.players.find((candidate) => candidate.playerId === pending.requestedByPlayerId);
+    if (!requester || !requester.connected || !player.connected
+      || requester.tankId !== pending.requestedByTankId
+      || requester.station !== pending.requestedByStation
+      || player.tankId !== pending.requestedTankId
+      || player.station !== pending.requestedStation) {
+      room.roleSwap = null;
+      room.lobbyRevision++;
+      this.broadcastLobby(room);
+      return { accepted: false, reason: 'swap_invalid', message: 'Stations changed before the swap could complete.' };
+    }
+    this.swapPlayerAssignments(room, requester, player);
+    room.roleSwap = null;
+    for (const p of room.players) p.ready = false;
+    this.cancelCountdown(room, 'station_swap_accept');
+    room.lobbyRevision++;
+    this.broadcastLobby(room);
+    return { accepted: true };
+  }
+
+  /** Atomically exchange two players' seats, tanks, and fleet stations. */
+  private swapPlayerAssignments(
+    room: Room,
+    requester: LobbyPlayerInternal,
+    target: LobbyPlayerInternal,
+  ): void {
+    const requesterSeat = requester.seat;
+    const requesterTankId = requester.tankId;
+    const requesterStation = requester.station;
+    requester.seat = target.seat;
+    requester.tankId = target.tankId;
+    requester.station = target.station;
+    target.seat = requesterSeat;
+    target.tankId = requesterTankId;
+    target.station = requesterStation;
+    for (const tank of room.fleetLobby.tanks) {
+      for (const slot of tank.stations) {
+        if (slot.playerId === requester.playerId) slot.playerId = target.playerId;
+        else if (slot.playerId === target.playerId) slot.playerId = requester.playerId;
+      }
+    }
+    this.syncRoomSeatOwners(room);
+  }
+
+  /** Host applies a fleet preset; compatible assignments are preserved. */
+  private handleFleetPreset(
+    room: Room,
+    preset: FleetPresetId,
+    revision: number,
+  ): { accepted: boolean; reason?: string; message?: string } {
+    if (typeof revision !== 'number' || revision < room.lobbyRevision) {
+      return { accepted: false, reason: 'stale', message: 'Lobby state changed; refresh and try again.' };
+    }
+    const layout = emptyFleetLobby(preset);
+    for (const player of room.players) {
+      if (player.tankId === null || player.station === null) continue;
+      const tank = layout.tanks.find((t) => t.tankId === player.tankId);
+      const slot = tank?.stations.find((s) => s.station === player.station);
+      if (slot && slot.playerId === null) {
+        slot.playerId = player.playerId;
+      } else {
+        player.tankId = null;
+        player.station = null;
+      }
+    }
+    room.fleetLobby = layout;
+    room.roleSwap = null;
+    for (const p of room.players) p.ready = false;
+    room.lobbyRevision++;
+    room.fleetLobby.revision = room.lobbyRevision;
+    this.cancelCountdown(room, 'fleet_change');
+    this.syncRoomSeatOwners(room);
+    this.broadcastLobby(room);
+    return { accepted: true };
+  }
+
+  /** A player claims one empty station (or keeps their own). */
+  private handleClaimStation(
+    client: Client,
+    tankId: TankId,
+    station: TankStation,
+    revision: number,
+  ): { accepted: boolean; reason?: string; message?: string } {
+    const room = client.room;
+    const player = room?.players.find((p) => p.sessionId === client.sessionId);
+    if (!room || !player) return { accepted: false, reason: 'no_room' };
+    if (room.phase !== 'lobby' && room.phase !== 'countdown') {
+      return { accepted: false, reason: 'not_lobby', message: 'Stations can only change before the match starts.' };
+    }
+    if (typeof revision !== 'number' || revision < room.lobbyRevision) {
+      return { accepted: false, reason: 'stale', message: 'Lobby state changed; refresh and try again.' };
+    }
+    const tank = room.fleetLobby.tanks.find((t) => t.tankId === tankId);
+    const slot = tank?.stations.find((s) => s.station === station);
+    if (!tank || !slot) {
+      return { accepted: false, reason: 'invalid_fleet', message: 'That station does not exist in the fleet layout.' };
+    }
+    if (slot.playerId !== null && slot.playerId !== player.playerId) {
+      return { accepted: false, reason: 'seat_occupied', message: 'That station is occupied. Request a swap instead.' };
+    }
+    this.clearPlayerStation(room, player.playerId);
+    slot.playerId = player.playerId;
+    player.tankId = tankId;
+    player.station = station;
+    player.seat = station === 'solo' ? 'driver' : station;
+    client.tankId = tankId;
+    client.station = station;
+    client.role = player.seat;
+    room.roleSwap = null;
+    for (const p of room.players) p.ready = false;
+    room.lobbyRevision++;
+    room.fleetLobby.revision = room.lobbyRevision;
+    this.cancelCountdown(room, 'station_change');
+    this.broadcastLobby(room);
+    return { accepted: true };
+  }
+
+  /** A player vacates their station (leaves it open). */
+  private handleVacateStation(
+    client: Client,
+    revision: number,
+  ): { accepted: boolean; reason?: string; message?: string } {
+    const room = client.room;
+    const player = room?.players.find((p) => p.sessionId === client.sessionId);
+    if (!room || !player) return { accepted: false, reason: 'no_room' };
+    if (room.phase !== 'lobby' && room.phase !== 'countdown') {
+      return { accepted: false, reason: 'not_lobby', message: 'Stations can only change before the match starts.' };
+    }
+    if (typeof revision !== 'number' || revision < room.lobbyRevision) {
+      return { accepted: false, reason: 'stale', message: 'Lobby state changed; refresh and try again.' };
+    }
+    this.clearPlayerStation(room, player.playerId);
+    for (const p of room.players) p.ready = false;
+    room.lobbyRevision++;
+    room.fleetLobby.revision = room.lobbyRevision;
+    this.cancelCountdown(room, 'station_vacated');
+    this.broadcastLobby(room);
+    return { accepted: true };
+  }
+
+  private clearPlayerStation(room: Room, playerId: string): void {
+    const player = room.players.find((p) => p.playerId === playerId);
+    if (player) {
+      player.tankId = null;
+      player.station = null;
+    }
+    for (const tank of room.fleetLobby.tanks) {
+      for (const slot of tank.stations) {
+        if (slot.playerId === playerId) slot.playerId = null;
+      }
+    }
+    const client = [...this.clients.values()].find(
+      (candidate) => candidate.room === room && candidate.playerId === playerId,
+    );
+    if (client) {
+      client.tankId = FLEET_DEFAULT_TANK_ID;
+      client.station = null;
+    }
   }
 
   private syncRoomSeatOwners(room: Room): void {
@@ -1391,7 +1737,8 @@ export class RoomManager {
       );
       if (!client) continue;
       client.role = player.seat;
-      client.station = roleToStation(player.seat);
+      client.station = player.station ?? roleToStation(player.seat);
+      if (player.tankId !== null) client.tankId = player.tankId;
       if (player.seat === 'driver') room.driver = client;
       else room.gunner = client;
     }
@@ -1423,7 +1770,11 @@ export class RoomManager {
     }
     room.lobbyRevision++;
     this.broadcastLobby(room);
-    const eligibility = computeStartEligibility({ players: room.players, contentAvailable: this.contentAvailable() });
+    const eligibility = computeStartEligibility({
+      players: room.players,
+      contentAvailable: this.contentAvailable(),
+      fleet: room.fleetLobby,
+    });
     if (eligibility.eligible) {
       if (this.isProductionRoom()) {
         this.beginProductionLoading(room);
@@ -1500,7 +1851,7 @@ export class RoomManager {
     room.loadingT = 0;
     room.countdownT = 0;
     room.countdownEndsAtWallMs = null;
-    room.assetReady = { driver: false, gunner: false };
+    room.assetReady = new Map(room.players.map((p) => [p.playerId, false]));
     room.ready = { driver: false, gunner: false };
     room.rematch = { driver: null, gunner: null };
     room.rematchModifier = 'none';
@@ -1542,6 +1893,7 @@ export class RoomManager {
     if (playerIndex >= 0) {
       const removedPlayerId = room.players[playerIndex].playerId;
       room.players.splice(playerIndex, 1);
+      this.clearPlayerStation(room, removedPlayerId);
       room.perClientHorde?.delete(removedPlayerId);
       if (room.hostPlayerId === removedPlayerId) {
         const nextHost = [...room.players]
