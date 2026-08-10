@@ -53,6 +53,7 @@ import {
   createMatchOwnership,
   defaultAssignments,
   FLEET_DEFAULT_TANK_ID,
+  ownershipForTank,
 } from '../fleet/ownership';
 import type { FleetMatchState } from '../fleet/state';
 import { createRewardGuardState, createTankRelicState } from '../fleet/state';
@@ -62,8 +63,15 @@ function makeBarrels(world: ArenaWorld): BarrelState[] {
   return world.barrels.map((b) => ({ id: b.id, x: b.x, z: b.z, exploded: false, fuseT: 0, flash: 0, hp: 0 }));
 }
 
-function initialTank(rules: MatchRules, world: ArenaWorld, tankId: TankId): MatchState['tank'] {
-  const spawn = world.spawnPoints[0];
+function initialTank(
+  rules: MatchRules,
+  world: ArenaWorld,
+  tankId: TankId,
+  spawnIndex: number,
+): MatchState['tank'] {
+  const spawn =
+    world.spawnPoints[spawnIndex % Math.max(1, world.spawnPoints.length)] ??
+    world.spawnPoints[0];
   return {
     tankId,
     x: spawn.x,
@@ -106,19 +114,42 @@ function initialState(
   tankId: TankId,
   assignments: PlayerAssignment[],
 ): MatchState {
-  const tank = initialTank(rules, world, tankId);
-  const turret: TurretState = {
-    yaw: Math.PI / 2,
-    pitch: 0.05,
-    cannonHeld: false,
-    cannonHoldT: 0,
-    cannonChargeRatio: 0,
-    cannonChargeFull: false,
-    cannonCooldown: 0,
-    cannonFlash: 0,
-    mgCooldown: 0,
-    mgFiring: false,
-  };
+  const tankIds = [...new Set(assignments.map((a) => a.tankId))];
+  if (tankIds.length === 0) tankIds.push(tankId);
+  const tanks = tankIds.map((id, index) => {
+    const body = initialTank(rules, world, id, index);
+    const turret: TurretState = {
+      yaw: Math.PI / 2,
+      pitch: 0.05,
+      cannonHeld: false,
+      cannonHoldT: 0,
+      cannonChargeRatio: 0,
+      cannonChargeFull: false,
+      cannonCooldown: 0,
+      cannonFlash: 0,
+      mgCooldown: 0,
+      mgFiring: false,
+    };
+    return {
+      id,
+      archetypeId: rules.mode?.tank ?? 'tank.default',
+      controlMode: (
+        assignments
+          .filter((a) => a.tankId === id)
+          .every((a) => a.station === 'solo')
+          ? 'solo'
+          : 'split'
+      ) as 'solo' | 'split',
+      body,
+      turret,
+      disabled: false,
+      repairRemaining: 0,
+      relics: createTankRelicState(),
+      rewardGuard: createRewardGuardState(),
+    };
+  });
+  const tank = tanks[0].body;
+  const turret = tanks[0].turret;
   const teamProgression = {
     level: 1,
     currentXp: 0,
@@ -135,25 +166,8 @@ function initialState(
     lastRelicResult: null,
     pendingRelicResults: [],
   };
-  const controlMode = assignments.some((a) => a.station === 'solo') ? 'solo' : 'split';
   const fleet: FleetMatchState = {
-    tanks: [
-      {
-        id: tankId,
-        archetypeId: rules.mode?.tank ?? 'tank.default',
-        controlMode,
-        body: tank,
-        turret,
-        disabled: false,
-        repairRemaining: 0,
-        relics: createTankRelicState(
-          { ...teamProgression.relicStacks },
-          [...(teamProgression.relicAcquisitionOrder ?? [])],
-          teamProgression.relicAcquisitionSequence,
-        ),
-        rewardGuard: createRewardGuardState(),
-      },
-    ],
+    tanks,
     players: assignments.map((a) => ({
       playerId: a.playerId,
       connected: true,
@@ -273,9 +287,14 @@ export class MatchRuntime {
       this.assignments[0]?.tankId ?? FLEET_DEFAULT_TANK_ID,
     );
     for (const a of this.assignments) {
-      if (a.tankId !== this.ownership.tankId) continue;
-      if (a.station === 'driver') this.ownership.driverPlayerId = a.playerId;
-      else if (a.station === 'gunner') this.ownership.gunnerPlayerId = a.playerId;
+      const record = ownershipForTank(this.ownership, a.tankId);
+      if (a.station === 'driver') {
+        record.driverPlayerId = a.playerId;
+        if (a.tankId === this.ownership.tankId) this.ownership.driverPlayerId = a.playerId;
+      } else if (a.station === 'gunner') {
+        record.gunnerPlayerId = a.playerId;
+        if (a.tankId === this.ownership.tankId) this.ownership.gunnerPlayerId = a.playerId;
+      }
     }
     this.state = initialState(
       matchId,
@@ -309,7 +328,11 @@ export class MatchRuntime {
     this.modeDefinition = definition ?? null;
     this.mode = new DemoScoreAttackModeRuntime(this.modeDefinition ?? this.legacyModeDefinition(), this.systems);
     this.fleetSystem = new FleetSystem(this.systems, this.state.fleet.tanks, {
-      onTankDestroyed: () => this.endProductionMatch('tankDestroyed'),
+      onTankDestroyed: () => {
+        if (this.fleetSystem.livingTanks().length === 0) {
+          this.endProductionMatch('tankDestroyed');
+        }
+      },
     });
     this.eventBus.subscribe('entity.killed', (payload) => this.onEntityKilled(payload as EntityKilledEvent));
     // Starter enemies come from the spawn director definition (content).
@@ -407,20 +430,42 @@ export class MatchRuntime {
     input: DriverInput,
     seq?: number,
     owner?: { playerId?: PlayerId },
+    tankId?: TankId,
   ) {
     if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') return;
-    if (owner?.playerId !== undefined) this.ownership.driverPlayerId = owner.playerId;
-    this.fleetSystem.primary().setDriverInput(input, seq);
+    const target = tankId !== undefined
+      ? this.fleetSystem.getTank(tankId)
+      : this.fleetSystem.primary();
+    if (!target) return;
+    if (owner?.playerId !== undefined) {
+      const record = ownershipForTank(this.ownership, target.tankId);
+      record.driverPlayerId = owner.playerId;
+      if (target.tankId === this.ownership.tankId) {
+        this.ownership.driverPlayerId = owner.playerId;
+      }
+    }
+    target.setDriverInput(input, seq);
   }
 
   setGunnerInput(
     input: GunnerInput,
     seq?: number,
     owner?: { playerId?: PlayerId },
+    tankId?: TankId,
   ) {
     if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') return;
-    if (owner?.playerId !== undefined) this.ownership.gunnerPlayerId = owner.playerId;
-    this.fleetSystem.primary().setGunnerInput(input, seq);
+    const target = tankId !== undefined
+      ? this.fleetSystem.getTank(tankId)
+      : this.fleetSystem.primary();
+    if (!target) return;
+    if (owner?.playerId !== undefined) {
+      const record = ownershipForTank(this.ownership, target.tankId);
+      record.gunnerPlayerId = owner.playerId;
+      if (target.tankId === this.ownership.tankId) {
+        this.ownership.gunnerPlayerId = owner.playerId;
+      }
+    }
+    target.setGunnerInput(input, seq);
   }
 
   /**
@@ -432,12 +477,23 @@ export class MatchRuntime {
     seq?: number,
     aim?: { aimYaw?: number; aimPitch?: number },
     owner?: { playerId?: PlayerId },
+    tankId?: TankId,
   ): { accepted: boolean; reason?: string } {
     if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') {
       return { accepted: false, reason: 'paused' };
     }
-    if (owner?.playerId !== undefined) this.ownership.gunnerPlayerId = owner.playerId;
-    return this.fleetSystem.primary().applyGunnerAction(action, seq, aim);
+    const target = tankId !== undefined
+      ? this.fleetSystem.getTank(tankId)
+      : this.fleetSystem.primary();
+    if (!target) return { accepted: false, reason: 'no_tank' };
+    if (owner?.playerId !== undefined) {
+      const record = ownershipForTank(this.ownership, target.tankId);
+      record.gunnerPlayerId = owner.playerId;
+      if (target.tankId === this.ownership.tankId) {
+        this.ownership.gunnerPlayerId = owner.playerId;
+      }
+    }
+    return target.applyGunnerAction(action, seq, aim);
   }
 
   getDriverInput(): DriverInput {
@@ -469,6 +525,11 @@ export class MatchRuntime {
 
   assignmentForPlayer(playerId: PlayerId): PlayerAssignment | null {
     return this.assignments.find((a) => a.playerId === playerId) ?? null;
+  }
+
+  /** Per-tank station ownership (M04). */
+  ownershipFor(tankId: TankId): { driverPlayerId: PlayerId | null; gunnerPlayerId: PlayerId | null } {
+    return this.systems.ownershipFor(tankId);
   }
 
   clearInputs() {
@@ -507,7 +568,10 @@ export class MatchRuntime {
     this.simTick++;
     this.systems.simTick = this.simTick;
     const s = this.state;
-    this.systems.stage.step({ dt, tankDead: s.tank.deadT > 0 });
+    this.systems.stage.step({
+      dt,
+      tankDead: this.fleetSystem.livingTanks().length === 0,
+    });
     if (this.stageEnforced && (this.systems.stage.state.phase === 'clear' || this.systems.stage.state.phase === 'gameOver')) {
       s.phase = 'results';
       s.matchFlow = this.systems.stage.state.phase === 'clear' ? 'clear' : 'gameOver';
@@ -518,7 +582,14 @@ export class MatchRuntime {
     this.systems.enemies.update(dt);
     this.systems.contact.update();
     if (this.stageEnforced && this.systems.flowField) {
-      this.systems.flowField.update(s.tank.x, s.tank.z, dt);
+      // Multi-source flow field: seed once per living tank (design 28.1).
+      this.systems.flowField.updateMulti(
+        this.fleetSystem.livingTanks().map((tank) => ({
+          x: tank.body.x,
+          z: tank.body.z,
+        })),
+        dt,
+      );
     }
     this.systems.projectiles.update(dt);
     this.systems.pickups.update(dt);
@@ -575,8 +646,8 @@ export class MatchRuntime {
     return this.systems.progression.refreshRelicAcknowledgementGate(requiredRoles, nowMs);
   }
 
-  damageTank(amount: number, source: string) {
-    this.systems.damage.applyTank(amount, source as DamageSource);
+  damageTank(amount: number, source: string, tankId?: TankId) {
+    this.systems.damage.applyTank(amount, source as DamageSource, undefined, {}, tankId);
   }
 
   // -------------------------------------------------------------- enemies
@@ -619,12 +690,14 @@ export class MatchRuntime {
         this.systems.damage.applyEnemy(e, dmg, 'barrel');
       }
     }
-    const tankD = dist(b.x, b.z, s.tank.x, s.tank.z);
-    if (tankD < radius + 1.6) {
-      this.systems.damage.applyTank(10, 'barrel', undefined, {
-        sourcePosition: { x: b.x, y: 0.8, z: b.z },
-        kind: 'explosive',
-      });
+    for (const entity of s.fleet.tanks) {
+      const tankD = dist(b.x, b.z, entity.body.x, entity.body.z);
+      if (tankD < radius + 1.6) {
+        this.systems.damage.applyTank(10, 'barrel', undefined, {
+          sourcePosition: { x: b.x, y: 0.8, z: b.z },
+          kind: 'explosive',
+        }, entity.id);
+      }
     }
     // Chain reaction.
     for (const other of s.barrels) {

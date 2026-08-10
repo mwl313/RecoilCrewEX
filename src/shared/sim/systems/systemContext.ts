@@ -28,7 +28,11 @@ import { HordeFlowField } from '../../navigation/hordeFlowField';
 import { HordeSectorAggregator } from '../../horde/hordeSectors';
 import type { MatchState, SimEvent } from '../../types';
 import type { MatchOwnership } from '../../fleet/ownership';
-import { createMatchOwnership } from '../../fleet/ownership';
+import {
+  createMatchOwnership,
+  ownershipForTank,
+  type TankId,
+} from '../../fleet/ownership';
 import { ProgressionSystem } from '../../progression/progressionSystem';
 import { XpShardSystem } from '../../pickups/xpShardSystem';
 import { RoundSystem } from './roundSystem';
@@ -70,6 +74,10 @@ export interface SystemContext {
   pendingActionSeq: number | undefined;
   /** Per-match authoritative tank ownership (fleet M01 identity). */
   ownership: MatchOwnership;
+  /** Resolve station ownership for a specific tank id. */
+  ownershipFor(tankId: TankId): { driverPlayerId: string | null; gunnerPlayerId: string | null };
+  /** Tank whose weapon step is currently running (M04 per-tank actions). */
+  activeTankId: TankId | null;
   enemies: EnemySystem;
   pickups: PickupSystem;
   drops: DropTableResolver;
@@ -140,6 +148,8 @@ export function createSystemContext(
   ctx.simTick = simTick;
   ctx.pendingActionSeq = undefined;
   ctx.ownership = ownership ?? createMatchOwnership();
+  ctx.ownershipFor = (tankId: TankId) => ownershipForTank(ctx.ownership, tankId);
+  ctx.activeTankId = null;
   ctx.damage = new DamageSystem(ctx);
   ctx.projectiles = new ProjectileSystem(ctx);
   ctx.recoil = new RecoilEffect(ctx);

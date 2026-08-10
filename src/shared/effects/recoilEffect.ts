@@ -23,10 +23,12 @@ export class RecoilEffect {
    * direction × verticalScale.
    */
   apply(spec: TankImpulseSpec): void {
-    const t = this.ctx.state.tank;
+    const t = spec.tankId !== undefined
+      ? this.ctx.state.fleet.tanks.find((e) => e.id === spec.tankId)?.body ?? this.ctx.state.tank
+      : this.ctx.state.tank;
     const actionSeq = spec.sourceActionSeq ?? this.ctx.pendingActionSeq;
     this.ctx.pendingActionSeq = undefined;
-    this.ctx.impulses.apply({ ...spec, sourceActionSeq: actionSeq });
+    this.ctx.impulses.apply({ ...spec, sourceActionSeq: actionSeq, tankId: spec.tankId });
     pushEvent(this.ctx, 'recoil', t.x, t.y, t.z, { value: spec.magnitude });
     this.ctx.eventBus.emit('recoil.applied', { impulse: spec.magnitude, braced: false, weaponId: spec.sourceId });
   }

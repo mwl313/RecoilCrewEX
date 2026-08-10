@@ -77,6 +77,8 @@ export interface EnemyState {
   presentationProfileId?: string;
   /** Animation07: optional compact authoritative action cue. */
   actionCue?: EnemyActionCue;
+  /** Fleet M04: authoritative target tank id (runtime-targeting seam). */
+  targetTankId?: TankId;
   /** Monster system: spawn-time-locked scaling (generalized enemies only). */
   monster?: {
     spawnLevel: number;

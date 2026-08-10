@@ -75,16 +75,18 @@ export class Match {
     input: DriverInput,
     seq?: number,
     owner?: { playerId?: PlayerId },
+    tankId?: TankId,
   ): void {
-    this.runtime.setDriverInput(input, seq, owner);
+    this.runtime.setDriverInput(input, seq, owner, tankId);
   }
 
   setGunnerInput(
     input: GunnerInput,
     seq?: number,
     owner?: { playerId?: PlayerId },
+    tankId?: TankId,
   ): void {
-    this.runtime.setGunnerInput(input, seq, owner);
+    this.runtime.setGunnerInput(input, seq, owner, tankId);
   }
 
   applyGunnerAction(
@@ -92,8 +94,9 @@ export class Match {
     seq?: number,
     aim?: { aimYaw?: number; aimPitch?: number },
     owner?: { playerId?: PlayerId },
+    tankId?: TankId,
   ): { accepted: boolean; reason?: string } {
-    return this.runtime.applyGunnerAction(action, seq, aim, owner);
+    return this.runtime.applyGunnerAction(action, seq, aim, owner, tankId);
   }
 
   getTankId(): TankId {
@@ -173,8 +176,8 @@ export class Match {
     return this.runtime.refreshProgressionRelicGate(requiredRoles, nowMs);
   }
 
-  damageTank(amount: number, source: string): void {
-    this.runtime.damageTank(amount, source);
+  damageTank(amount: number, source: string, tankId?: TankId): void {
+    this.runtime.damageTank(amount, source, tankId);
   }
 
   spawnEnemy(type: EnemyType, x?: number, z?: number): EnemyState | null {

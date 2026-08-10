@@ -26,6 +26,8 @@ export interface MatchOwnership {
   driverPlayerId: PlayerId | null;
   /** Player currently owning the Gunner station of this tank, if assigned. */
   gunnerPlayerId: PlayerId | null;
+  /** Per-tank station ownership (M04+; primary fields mirror tankId). */
+  byTank: Map<TankId, { driverPlayerId: PlayerId | null; gunnerPlayerId: PlayerId | null }>;
 }
 
 /** Compatibility tank id used while the fleet still contains one tank. */
@@ -54,7 +56,27 @@ export function splitPlayerAssignment(
 }
 
 export function createMatchOwnership(tankId: TankId = FLEET_DEFAULT_TANK_ID): MatchOwnership {
-  return { tankId, driverPlayerId: null, gunnerPlayerId: null };
+  const ownership: MatchOwnership = {
+    tankId,
+    driverPlayerId: null,
+    gunnerPlayerId: null,
+    byTank: new Map(),
+  };
+  ownership.byTank.set(tankId, { driverPlayerId: null, gunnerPlayerId: null });
+  return ownership;
+}
+
+/** Per-tank station ownership record (created on demand). */
+export function ownershipForTank(
+  ownership: MatchOwnership,
+  tankId: TankId,
+): { driverPlayerId: PlayerId | null; gunnerPlayerId: PlayerId | null } {
+  let record = ownership.byTank.get(tankId);
+  if (!record) {
+    record = { driverPlayerId: null, gunnerPlayerId: null };
+    ownership.byTank.set(tankId, record);
+  }
+  return record;
 }
 
 /**

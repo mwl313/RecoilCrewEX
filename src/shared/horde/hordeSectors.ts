@@ -3,6 +3,7 @@ import type { SystemContext } from '../sim/systems/systemContext';
 import type { PopulationClass } from './spawnOwnership';
 import { enemyThreat } from '../enemies/monsterCompat';
 import { isPersistentThreat } from '../enemies/enemyClassification';
+import { enemyTargetBody, livingTankBodies } from '../fleet/combat';
 
 /**
  * Core Loop 06 M10: aggregate distant populations. Far (tier 3) ordinary
@@ -96,7 +97,7 @@ export class HordeSectorAggregator {
     const eligible = this.ctx.state.enemies.filter(
       (e) =>
         e.alive &&
-        Math.hypot(e.x - tankX, e.z - tankZ) > demoteDistance &&
+        this.relevanceDistance(e, tankX, tankZ) > demoteDistance &&
         this.canDemote(e),
     );
     if (eligible.length === 0) return;
@@ -159,7 +160,8 @@ export class HordeSectorAggregator {
     const policy = this.ctx.horde?.resolved.policies.lod;
     const materializeDistance = policy ? policy.tier2Enter + 10 : 155;
     for (const [id, sector] of [...this.sectors]) {
-      const d = Math.hypot(sector.centerX - tankX, sector.centerZ - tankZ);
+      const fromCenter = Math.hypot(sector.centerX - tankX, sector.centerZ - tankZ);
+      const d = Math.min(fromCenter, this.nearestTankDistance(sector.centerX, sector.centerZ));
       if (d >= materializeDistance) continue;
       const def = this.ctx.enemies.defById(sector.enemyDefId);
       if (def) {
@@ -321,8 +323,9 @@ export class HordeSectorAggregator {
     const directWeight = navigation?.directWeight ?? 0.2;
     const stuckTime = navigation?.stuckTimeSeconds ?? 2.5;
     for (const sector of this.sectors.values()) {
-      const dx = tankX - sector.centerX;
-      const dz = tankZ - sector.centerZ;
+      const nearest = this.nearestTank(sector.centerX, sector.centerZ);
+      const dx = (nearest ? nearest.x : tankX) - sector.centerX;
+      const dz = (nearest ? nearest.z : tankZ) - sector.centerZ;
       const distance = Math.hypot(dx, dz) || 1;
       const directX = dx / distance;
       const directZ = dz / distance;
@@ -360,7 +363,7 @@ export class HordeSectorAggregator {
         sector.centerZ = candidateZ;
         sector.flowDx = moveX;
         sector.flowDz = moveZ;
-        const newDistance = Math.hypot(candidateX - tankX, candidateZ - tankZ);
+        const newDistance = Math.hypot(candidateX - (nearest ? nearest.x : tankX), candidateZ - (nearest ? nearest.z : tankZ));
         const progress = state.lastDistance - newDistance;
         this.movement.movedMeters += Math.hypot(candidateX - oldX, candidateZ - oldZ);
         state.stuckSeconds = progress < Math.max(0.05, step * 0.08) ? state.stuckSeconds + elapsed : 0;
@@ -371,7 +374,10 @@ export class HordeSectorAggregator {
       }
 
       if (state.stuckSeconds < stuckTime * 2) continue;
-      const preferredSector = angleToSector(Math.atan2(sector.centerX - tankX, sector.centerZ - tankZ));
+      const preferredSector = angleToSector(Math.atan2(
+        sector.centerX - (nearest ? nearest.x : tankX),
+        sector.centerZ - (nearest ? nearest.z : tankZ),
+      ));
       const recovery = this.ctx.spawnPlanner.pressurePoint(sector.count, {
         minDistance: 140,
         maxDistance: 165,
@@ -386,7 +392,10 @@ export class HordeSectorAggregator {
       sector.flowDz = 0;
       state.stuckSeconds = 0;
       state.alternateAttempts = 0;
-      state.lastDistance = Math.hypot(sector.centerX - tankX, sector.centerZ - tankZ);
+      state.lastDistance = Math.hypot(
+        sector.centerX - (nearest ? nearest.x : tankX),
+        sector.centerZ - (nearest ? nearest.z : tankZ),
+      );
       this.movement.relocatedSectors++;
       this.movement.stuckRecoveries++;
     }
@@ -400,6 +409,40 @@ export class HordeSectorAggregator {
     if (world.obstacleAt(x, z, world.groundHeightAt(x, z))) return false;
     if (this.ctx.flowField && !Number.isFinite(this.ctx.flowField.costAt(x, z))) return false;
     return true;
+  }
+
+  /** Distance from a point to the nearest living tank (multi-tank). */
+  private nearestTankDistance(x: number, z: number): number {
+    const nearest = this.nearestTank(x, z);
+    if (!nearest) return Infinity;
+    return Math.hypot(nearest.x - x, nearest.z - z);
+  }
+
+  private nearestTank(
+    x: number,
+    z: number,
+  ): (typeof this.ctx.state.fleet.tanks)[number]['body'] | null {
+    let best: (typeof this.ctx.state.fleet.tanks)[number]['body'] | null = null;
+    let bestD = Infinity;
+    for (const t of livingTankBodies(this.ctx)) {
+      const d = Math.hypot(t.x - x, t.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  /** Distance from an enemy to its authoritative target tank. */
+  private relevanceDistance(
+    e: EnemyState,
+    fallbackX: number,
+    fallbackZ: number,
+  ): number {
+    const t = enemyTargetBody(this.ctx, e);
+    if (!t) return Math.hypot(e.x - fallbackX, e.z - fallbackZ);
+    return Math.hypot(e.x - t.x, e.z - t.z);
   }
 
   private sectorSpeed(enemyDefId: string): number {

@@ -29,6 +29,7 @@ export class HordeFlowField {
   private readonly region = new Uint32Array(0);
   private lastTankCellX = Infinity;
   private lastTankCellZ = Infinity;
+  private lastTankKey = '';
   private refreshCooldown = 0;
   private readonly minX: number;
   private readonly minZ: number;
@@ -78,6 +79,24 @@ export class HordeFlowField {
     return true;
   }
 
+  /**
+   * Fleet M04: refresh one shared field seeded by every living tank
+   * (design 28.1). A single BFS runs over all seeds; no per-tank copies.
+   */
+  updateMulti(sources: ReadonlyArray<{ x: number; z: number }>, dt: number): boolean {
+    this.refreshCooldown -= dt;
+    if (sources.length === 0) return false;
+    const key = sources
+      .map((s) => `${this.cellX(s.x)},${this.cellZ(s.z)}`)
+      .sort()
+      .join('|');
+    if (key === this.lastTankKey && this.refreshCooldown > 0) return false;
+    this.lastTankKey = key;
+    this.refreshCooldown = 1 / Math.max(0.5, this.policy.fieldRefreshHz);
+    this.rebuildMulti(sources);
+    return true;
+  }
+
   /** Persistent recovery may request an immediate route refresh. */
   forceRefresh(tankX: number, tankZ: number): void {
     this.lastTankCellX = this.cellX(tankX);
@@ -113,6 +132,10 @@ export class HordeFlowField {
   }
 
   private rebuild(tankX: number, tankZ: number): void {
+    this.rebuildMulti([{ x: tankX, z: tankZ }]);
+  }
+
+  private rebuildMulti(sources: ReadonlyArray<{ x: number; z: number }>): void {
     const n = this.cellsX * this.cellsZ;
     for (let i = 0; i < n; i++) {
       this.costs[i] = Infinity;
@@ -120,15 +143,17 @@ export class HordeFlowField {
       this.dirX[i] = 0;
       this.dirZ[i] = 0;
     }
-    const start = this.indexAt(tankX, tankZ);
-    if (start < 0) return;
-    // Multi-source BFS over 8-connected driveable cells. Cost is metres
-    // plus a terrain penalty for risky cells; walls are impassable.
     const queue = new Int32Array(n);
     let head = 0;
     let tail = 0;
-    this.costs[start] = 0;
-    queue[tail++] = start;
+    for (const source of sources) {
+      const start = this.indexAt(source.x, source.z);
+      if (start < 0) continue;
+      this.costs[start] = 0;
+      queue[tail++] = start;
+    }
+    // Multi-source BFS over 8-connected driveable cells. Cost is metres
+    // plus a terrain penalty for risky cells; walls are impassable.
     const terrainCost = [1, 1, 1.5, Infinity, Infinity];
     while (head < tail) {
       const cur = queue[head++];

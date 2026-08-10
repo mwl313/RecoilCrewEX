@@ -7,8 +7,16 @@ import type {
   ShellState,
   TankState,
   TruckState,
+  TurretState,
   XpShardState,
 } from '../../shared/types';
+import type { TankId } from '../../shared/fleet/ownership';
+
+export interface FleetTankView {
+  tankId: TankId;
+  body: TankState;
+  turret: TurretState;
+}
 
 /**
  * Remote-frame contract. The renderer consumes reusable records instead of
@@ -24,6 +32,8 @@ export interface RemoteFrame {
   truck: TruckState;
   turret: { yaw: number; pitch: number };
   tank: TankState;
+  /** All fleet tank views (M04: remote allied tanks + local authority). */
+  fleetTanks: FleetTankView[];
   discrete: MatchState;
   interpolated: boolean;
 }
@@ -43,6 +53,7 @@ export class RemoteEntityInterpolator {
   private readonly shellById = new Map<number, ShellState>();
   private readonly pooledEnemies = new Map<number, EnemyState>();
   private readonly pooledShells = new Map<number, ShellState>();
+  private readonly pooledFleetTanks = new Map<TankId, FleetTankView>();
   private readonly pooledTruck: TruckState = {
     active: false, x: 0, y: 0, z: 0, yaw: 0, hp: 0, waypoint: 0, escaped: false, sirenT: 0,
   };
@@ -53,6 +64,7 @@ export class RemoteEntityInterpolator {
       this.currentSeq = b.seq;
       this.enemyById.clear();
       this.shellById.clear();
+      this.pooledFleetTanks.clear();
       for (const e of a.state.enemies) this.enemyById.set(e.id, e);
       for (const s of a.state.shells) this.shellById.set(s.id, s);
       this.ensurePools(b.state);
@@ -71,6 +83,15 @@ export class RemoteEntityInterpolator {
     for (const s of b.shells) {
       if (!this.pooledShells.has(s.id)) {
         this.pooledShells.set(s.id, { ...s });
+      }
+    }
+    for (const t of b.fleet?.tanks ?? []) {
+      if (!this.pooledFleetTanks.has(t.id)) {
+        this.pooledFleetTanks.set(t.id, {
+          tankId: t.id,
+          body: { ...t.body },
+          turret: { ...t.turret },
+        });
       }
     }
   }
@@ -128,6 +149,26 @@ export class RemoteEntityInterpolator {
     frame.turret.yaw = angleLerp(a.turret.yaw, b.turret.yaw, alpha);
     frame.turret.pitch = lerp(a.turret.pitch, b.turret.pitch, alpha);
     frame.tank = b.tank;
+    frame.fleetTanks.length = 0;
+    for (const entity of b.fleet?.tanks ?? []) {
+      const prevEntity = a.fleet?.tanks.find((t) => t.id === entity.id);
+      const out = this.pooledFleetTanks.get(entity.id) ?? {
+        tankId: entity.id,
+        body: { ...entity.body },
+        turret: { ...entity.turret },
+      };
+      Object.assign(out.body, entity.body);
+      Object.assign(out.turret, entity.turret);
+      if (prevEntity) {
+        out.body.x = lerp(prevEntity.body.x, entity.body.x, alpha);
+        out.body.y = lerp(prevEntity.body.y, entity.body.y, alpha);
+        out.body.z = lerp(prevEntity.body.z, entity.body.z, alpha);
+        out.body.yaw = angleLerp(prevEntity.body.yaw, entity.body.yaw, alpha);
+        out.turret.yaw = angleLerp(prevEntity.turret.yaw, entity.turret.yaw, alpha);
+        out.turret.pitch = lerp(prevEntity.turret.pitch, entity.turret.pitch, alpha);
+      }
+      frame.fleetTanks.push(out);
+    }
     frame.discrete = b;
     frame.interpolated = true;
   }
@@ -142,6 +183,11 @@ export class RemoteEntityInterpolator {
     frame.turret.yaw = state.turret.yaw;
     frame.turret.pitch = state.turret.pitch;
     frame.tank = state.tank;
+    frame.fleetTanks = (state.fleet?.tanks ?? []).map((t) => ({
+      tankId: t.id,
+      body: t.body,
+      turret: t.turret,
+    }));
     frame.discrete = state;
     frame.interpolated = false;
   }

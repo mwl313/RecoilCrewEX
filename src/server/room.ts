@@ -5,8 +5,8 @@ import { Match } from '../shared/sim/match';
 import type { ArenaWorld } from '../shared/sim/arenaWorld';
 import type { ContentPack } from '../shared/content/contentPack';
 import type { DriverInput, GunnerInput, MatchResults, ModifierId, Role } from '../shared/types';
-import type { PlayerAssignment, PlayerId, TankId } from '../shared/fleet/ownership';
-import { FLEET_DEFAULT_TANK_ID } from '../shared/fleet/ownership';
+import type { PlayerAssignment, PlayerId, TankId, TankStation } from '../shared/fleet/ownership';
+import { FLEET_DEFAULT_TANK_ID, roleToStation } from '../shared/fleet/ownership';
 import { SNAPSHOT_INTERVAL, NET_TUNING } from '../shared/net/tuning';
 import { HordeReplicationTracker } from '../shared/net/horde/hordeReplication';
 import type { HordeWaveState } from '../shared/net/horde/hordeProtocol';
@@ -52,6 +52,8 @@ export interface Client {
   playerId: PlayerId;
   /** Stable tank identity assigned to this player (0 while one tank). */
   tankId: TankId;
+  /** Station derived from the authoritative assignment (M04+). */
+  station: TankStation | null;
   role: Role | null;
   room: Room | null;
   socket: SocketLike | null;
@@ -111,6 +113,8 @@ export interface Room {
   lastCountdownShown: number;
   lastDriverRelayEdges: { dash: boolean; jump: boolean };
   hordeReplication: HordeReplicationTracker | null;
+  /** Per-client horde trackers (fleet two-solo dev preset, M04). */
+  perClientHorde: Map<PlayerId, HordeReplicationTracker> | null;
   createdAt: number;
 }
 
@@ -139,6 +143,8 @@ const ASSET_READY_TIMEOUT_SECONDS = 15;
  * it exists so the automated two-client e2e can complete a full run.
  */
 const TEST_DAMAGE_ENABLED = process.env.ALLOW_TEST_DAMAGE === '1';
+/** M04 development preset: two online Solo tanks (no lobby UI yet). */
+const FLEET_DEV_PRESET = process.env.FLEET_DEV_PRESET ?? '';
 
 function randomCode(): string {
   let out = '';
@@ -296,6 +302,7 @@ export class RoomManager {
       sessionId: randomId(),
       playerId,
       tankId: FLEET_DEFAULT_TANK_ID,
+      station: 'driver',
       role: 'driver',
       room: null,
       socket,
@@ -351,6 +358,7 @@ export class RoomManager {
       lastCountdownShown: 3,
       lastDriverRelayEdges: { dash: false, jump: false },
       hordeReplication: null,
+      perClientHorde: null,
       createdAt: this.now(),
     };
     client.room = room;
@@ -401,6 +409,7 @@ export class RoomManager {
       sessionId: randomId(),
       playerId,
       tankId: FLEET_DEFAULT_TANK_ID,
+      station: 'gunner',
       role: 'gunner',
       room,
       socket,
@@ -770,14 +779,19 @@ export class RoomManager {
     if (seq <= client.inputSeq) return; // sequence protection
     client.inputSeq = seq;
     client.lastInputAt = this.now();
-    if (client.role === 'driver') {
-      const driver = sanitizeDriver(raw.driver);
+    const station = client.station ?? roleToStation(client.role);
+    const driver = sanitizeDriver(raw.driver);
+    const gunner = sanitizeGunner(raw.gunner);
+    if (station === 'solo') {
+      if (driver) room.match.setDriverInput(driver, seq, { playerId: client.playerId }, client.tankId);
+      if (gunner) room.match.setGunnerInput(gunner, seq, { playerId: client.playerId }, client.tankId);
+      return;
+    }
+    if (station === 'driver') {
       if (driver) {
-        room.match.setDriverInput(driver, seq, { playerId: client.playerId });
+        room.match.setDriverInput(driver, seq, { playerId: client.playerId }, client.tankId);
         // Relay only sanitized, accepted Driver input to the Gunner so the
         // Gunner can predict the shared tank without trusting the Driver.
-        // Edges are normalized per frame so the Gunner predictor applies
-        // jump/dash exactly once (matching the server's edge latch).
         const relay: DriverInput = {
           ...driver,
           dashPressed: driver.dashPressed && !room.lastDriverRelayEdges.dash,
@@ -786,9 +800,8 @@ export class RoomManager {
         room.lastDriverRelayEdges = { dash: driver.dashPressed, jump: driver.jumpPressed };
         this.send(room.gunner, { t: 'driverInputRelay', seq, driver: relay });
       }
-    } else if (client.role === 'gunner') {
-      const gunner = sanitizeGunner(raw.gunner);
-      if (gunner) room.match.setGunnerInput(gunner, seq, { playerId: client.playerId });
+    } else if (station === 'gunner' && gunner) {
+      room.match.setGunnerInput(gunner, seq, { playerId: client.playerId }, client.tankId);
     }
   }
 
@@ -808,10 +821,21 @@ export class RoomManager {
       return;
     }
     client.actionSeq = actionSeq;
-    const result = room.match.applyGunnerAction(action, actionSeq, {
-      aimYaw: raw.aimYaw as number | undefined,
-      aimPitch: raw.aimPitch as number | undefined,
-    }, { playerId: client.playerId });
+    const station = client.station ?? roleToStation(client.role ?? 'gunner');
+    if (station !== 'gunner' && station !== 'solo') {
+      this.send(client, { t: 'actionResult', actionSeq, accepted: false, reason: 'wrong_station' });
+      return;
+    }
+    const result = room.match.applyGunnerAction(
+      action,
+      actionSeq,
+      {
+        aimYaw: raw.aimYaw as number | undefined,
+        aimPitch: raw.aimPitch as number | undefined,
+      },
+      { playerId: client.playerId },
+      client.tankId,
+    );
     this.send(client, { t: 'actionResult', actionSeq, accepted: result.accepted, reason: result.reason });
   }
 
@@ -936,11 +960,27 @@ export class RoomManager {
     // Production multiplayer runs the main-stage horde loop. The room's
     // content metadata is authoritative when present (tests and fixture
     // servers keep the Demo mode); the live server pins mode.mainStage.
-    const assignments: PlayerAssignment[] = room.players.map((p) => ({
-      playerId: p.playerId,
-      tankId: FLEET_DEFAULT_TANK_ID,
-      station: p.seat,
-    }));
+    const twoSolo = FLEET_DEV_PRESET === 'two-solo' && room.players.length === 2;
+    const assignments: PlayerAssignment[] = twoSolo
+      ? room.players.map((p, index) => ({
+          playerId: p.playerId,
+          tankId: index,
+          station: 'solo' as const,
+        }))
+      : room.players.map((p) => ({
+          playerId: p.playerId,
+          tankId: FLEET_DEFAULT_TANK_ID,
+          station: p.seat,
+        }));
+    for (const player of room.players) {
+      const assignment = assignments.find((a) => a.playerId === player.playerId);
+      const client = [...this.clients.values()].find(
+        (candidate) => candidate.room === room && candidate.sessionId === player.sessionId,
+      );
+      if (!client || !assignment) continue;
+      client.tankId = assignment.tankId;
+      client.station = assignment.station;
+    }
     room.match = this.pack
       ? new Match(matchId, room.rematchModifier, this.pack, world, modeId, assignments)
       : new Match(matchId, room.rematchModifier, undefined, world, undefined, assignments);
@@ -948,6 +988,17 @@ export class RoomManager {
     room.hordeReplication =
       hordeDef && hordeDef.enforceStage === true && room.match.runtime.systems.horde
         ? new HordeReplicationTracker(room.match.runtime.systems.horde.resolved.policies.replication)
+        : null;
+    room.perClientHorde =
+      twoSolo && room.hordeReplication && room.match.runtime.systems.horde
+        ? new Map(
+            room.players.map((p) => [
+              p.playerId,
+              new HordeReplicationTracker(
+                room.match!.runtime.systems.horde!.resolved.policies.replication,
+              ),
+            ]),
+          )
         : null;
     room.phase = 'running';
     room.snapshotT = 0;
@@ -962,6 +1013,23 @@ export class RoomManager {
     if (room.content) startMsg.content = room.content;
     if (room.arenaSession) startMsg.arena = room.arenaSession.metadata;
     this.broadcast(room, startMsg);
+    if (twoSolo) {
+      // M04 dev slice: tell each client its authoritative tank/station.
+      for (const player of room.players) {
+        const assignment = assignments.find((a) => a.playerId === player.playerId);
+        const client = [...this.clients.values()].find(
+          (candidate) => candidate.room === room && candidate.sessionId === player.sessionId,
+        );
+        if (client?.socket && assignment) {
+          this.send(client, {
+            t: 'assignment',
+            playerId: player.playerId,
+            tankId: assignment.tankId,
+            station: assignment.station,
+          });
+        }
+      }
+    }
     this.broadcastSnapshot(room);
   }
 
@@ -985,6 +1053,65 @@ export class RoomManager {
     const rules = room.match.rules;
     const arena: ArenaMetadata | null = room.arenaSession?.metadata ?? null;
     const opState = room.match.opState;
+    const base: Record<string, unknown> = {
+      t: 'snapshot',
+      seq: room.snapshotSeq,
+      serverTime: room.match.state.time,
+      serverTick: room.simTick,
+      lastProcessedDriverInputSeq: opState.lastDriverInputSeq,
+      lastProcessedGunnerInputSeq: opState.lastGunnerInputSeq,
+      lastImpulseSeq: opState.lastImpulseSeq,
+      opLog: opLogTail(opState),
+      rulesRevision: rules.rulesRevision,
+      movementRulesRevision: rules.movementRulesRevision,
+      tickDurationMs: this.loopMetrics.tickDurationMs,
+      droppedTimeMs: this.loopMetrics.droppedTimeMs,
+      driftMs: this.loopMetrics.driftMs,
+      outboundBuffered: this.loopMetrics.outboundBuffered,
+      arena,
+    };
+    if (rules.movementRulesRevision !== room.lastMovementRulesRevision) {
+      room.lastMovementRulesRevision = rules.movementRulesRevision;
+      base.movement = rules.movementBlock();
+    }
+    if (room.perClientHorde && room.match.runtime.systems.horde) {
+      // Fleet M04: per-client horde relevance. Each client's block is
+      // tiered from that client's own tank position.
+      const stage = stageViewFor(room.match);
+      const sectors = [...room.match.runtime.systems.hordeSectors.sectors.values()];
+      for (const client of this.clients.values()) {
+        if (client.room !== room || !client.socket) continue;
+        const tracker = room.perClientHorde.get(client.playerId);
+        if (!tracker) continue;
+        const entity = room.match.state.fleet.tanks.find((t) => t.id === client.tankId);
+        const hordeBlock = tracker.track(
+          room.match.state.enemies,
+          room.match.state.time,
+          waveStateFor(room.match),
+          (e) =>
+            entity
+              ? room.match!.runtime.systems.enemies.tierForView(e, entity.body.x, entity.body.z)
+              : room.match!.runtime.systems.enemies.tierFor(e),
+          sectors,
+        );
+        this.send(client, {
+          ...base,
+          state: {
+            ...room.match.state,
+            enemies: [],
+            // Per-client compat projection: this client's own tank is the
+            // authoritative `state.tank`/`state.turret` so the existing
+            // single-tank prediction/HUD stack works unchanged (M04).
+            ...(entity
+              ? { tank: entity.body, turret: entity.turret }
+              : {}),
+          },
+          horde: hordeBlock,
+          stage,
+        });
+      }
+      return;
+    }
     const hordeBlock = room.hordeReplication && room.match
       ? room.hordeReplication.track(
           room.match.state.enemies,
@@ -998,29 +1125,11 @@ export class RoomManager {
       ? { ...room.match.state, enemies: [] }
       : room.match.state;
     const msg: Record<string, unknown> = {
-      t: 'snapshot',
-      seq: room.snapshotSeq,
-      serverTime: room.match.state.time,
-      serverTick: room.simTick,
-      lastProcessedDriverInputSeq: opState.lastDriverInputSeq,
-      lastProcessedGunnerInputSeq: opState.lastGunnerInputSeq,
-      lastImpulseSeq: opState.lastImpulseSeq,
-      opLog: opLogTail(opState),
+      ...base,
       state,
       ...(hordeBlock ? { horde: hordeBlock } : {}),
       ...(hordeBlock ? { stage: stageViewFor(room.match) } : {}),
-      rulesRevision: rules.rulesRevision,
-      movementRulesRevision: rules.movementRulesRevision,
-      tickDurationMs: this.loopMetrics.tickDurationMs,
-      droppedTimeMs: this.loopMetrics.droppedTimeMs,
-      driftMs: this.loopMetrics.driftMs,
-      outboundBuffered: this.loopMetrics.outboundBuffered,
-      arena,
     };
-    if (rules.movementRulesRevision !== room.lastMovementRulesRevision) {
-      room.lastMovementRulesRevision = rules.movementRulesRevision;
-      msg.movement = rules.movementBlock();
-    }
     this.broadcastSerialized(room, msg);
   }
 
@@ -1282,6 +1391,7 @@ export class RoomManager {
       );
       if (!client) continue;
       client.role = player.seat;
+      client.station = roleToStation(player.seat);
       if (player.seat === 'driver') room.driver = client;
       else room.gunner = client;
     }
@@ -1385,6 +1495,7 @@ export class RoomManager {
     room.match = null;
     room.arenaSession = null;
     room.hordeReplication = null;
+    room.perClientHorde = null;
     room.pendingMatchId = null;
     room.loadingT = 0;
     room.countdownT = 0;
@@ -1431,6 +1542,7 @@ export class RoomManager {
     if (playerIndex >= 0) {
       const removedPlayerId = room.players[playerIndex].playerId;
       room.players.splice(playerIndex, 1);
+      room.perClientHorde?.delete(removedPlayerId);
       if (room.hostPlayerId === removedPlayerId) {
         const nextHost = [...room.players]
           .filter((p) => p.connected)

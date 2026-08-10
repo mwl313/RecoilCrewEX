@@ -1,5 +1,7 @@
 import { recordOp, type NetcodeOpState } from '../sim/opLog';
 import type { SystemContext } from '../sim/systems/systemContext';
+import type { TankId } from '../fleet/ownership';
+import { tankBodyById } from '../fleet/combat';
 
 export type TankImpulseSource = 'recoil' | 'cannon' | 'mg' | 'external';
 
@@ -15,6 +17,8 @@ export interface TankImpulseWire {
   source: TankImpulseSource;
   sourceId: string;
   kind: string;
+  /** Stable owning tank id (fleet M04). */
+  tankId?: TankId;
   sourceActionSeq?: number;
   deltaVx: number;
   deltaVy: number;
@@ -40,6 +44,8 @@ export interface TankImpulseSpec {
   horizontalSpeedCap?: number;
   launchThreshold?: number;
   sourceActionSeq?: number;
+  /** Stable owning tank id (defaults to the primary tank). */
+  tankId?: TankId;
 }
 
 /**
@@ -53,7 +59,7 @@ export class TankImpulseSystem {
 
   apply(spec: TankImpulseSpec): TankImpulseWire {
     const opState: NetcodeOpState = this.ctx.opState;
-    const t = this.ctx.state.tank;
+    const t = tankBodyById(this.ctx, spec.tankId);
     const len = Math.hypot(spec.direction.x, spec.direction.y, spec.direction.z) || 1;
     const dx = spec.direction.x / len;
     const dy = spec.direction.y / len;
@@ -93,6 +99,7 @@ export class TankImpulseSystem {
       source: (spec.kind as TankImpulseSource) || 'external',
       sourceId: spec.sourceId,
       kind: spec.kind,
+      tankId: spec.tankId,
       sourceActionSeq: spec.sourceActionSeq,
       deltaVx,
       deltaVy,

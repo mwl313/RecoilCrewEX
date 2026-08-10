@@ -29,7 +29,7 @@ import {
 import { createStaticArenaWorld, type ArenaWorld } from '../shared/sim/arenaWorld';
 import type { MatchState, Role, SimEvent } from '../shared/types';
 import type { MovementRulesBlock } from '../shared/stats/rulesRevision';
-import type { TankId } from '../shared/fleet/ownership';
+import type { TankId, TankStation } from '../shared/fleet/ownership';
 import { FLEET_DEFAULT_TANK_ID } from '../shared/fleet/ownership';
 import { HordeReplicationClient } from '../shared/net/horde/hordeReplication';
 import type { HordeSnapshotBlock } from '../shared/net/horde/hordeProtocol';
@@ -91,6 +91,7 @@ let role: Role = 'driver';
 let sessionId = '';
 let roomCode = '';
 let localTankId: TankId = FLEET_DEFAULT_TANK_ID;
+let localStation: TankStation | null = null;
 let inGame = false;
 let sessionKind: GameSessionKind = 'multiplayer';
 // Application state ownership (Refractor 02 audit P1-1): `flow` is the
@@ -328,6 +329,7 @@ net.onMessage = (msg) => {
       roomCode = msg.code as string;
       localPlayerId = msg.playerId as string;
       localTankId = (msg.tankId as number | undefined) ?? FLEET_DEFAULT_TANK_ID;
+      localStation = 'driver';
       lobbyState = msg.lobby as ClientLobbyState;
       lobbyChat = (msg.chat as LobbyChatMessage[]) ?? [];
       syncLobbySoundtrack(lobbyState);
@@ -341,6 +343,7 @@ net.onMessage = (msg) => {
       sessionId = msg.sessionId as string;
       roomCode = msg.code as string;
       localTankId = (msg.tankId as number | undefined) ?? FLEET_DEFAULT_TANK_ID;
+      localStation = (msg.role as Role | undefined) === 'gunner' ? 'gunner' : 'driver';
       latestSequenceBaseline = sanitizeSequenceBaseline(msg.sequenceBaseline);
       game?.seedNetworkSequences(latestSequenceBaseline);
       const phase = msg.phase as string;
@@ -434,6 +437,16 @@ net.onMessage = (msg) => {
     case 'peer':
       peerConnected = !!msg.driverConnected && !!msg.gunnerConnected;
       break;
+    case 'assignment': {
+      // Fleet M04: per-client authoritative assignment at match start.
+      const tankId = (msg.tankId as number | undefined) ?? FLEET_DEFAULT_TANK_ID;
+      const station = (msg.station as TankStation | undefined) ?? null;
+      localTankId = tankId;
+      localStation = station;
+      game?.setTankId(tankId);
+      game?.setStation(localStation);
+      break;
+    }
     case 'countdown':
       void audio.soundtrack.enterCountdown();
       hud.showScreen('countdown');
@@ -802,7 +815,8 @@ async function startOnline(
   game.suppressAutoInput = TEST_MODE;
   hud.beginPhaseAnnouncementMatch(matchId ?? 'online-match', announceInitial);
   game.startOnline(r);
-  game.setTankId(tankId);
+  game.setTankId(localTankId);
+  game.setStation(localStation);
   hud.setGameScreen(true);
   hud.setTheme(r);
   inGame = true;
@@ -1075,6 +1089,9 @@ if (TEST_MODE) {
     sessionId: () => sessionId,
     flow: () => flow,
     role: () => role,
+    tankId: () => localTankId,
+    station: () => game?.getStation() ?? null,
+    fleetViews: () => game?.fleetViewDiagnostics() ?? [],
     create: () => net.send({ t: 'create' }),
     join: (code: string) => net.send({ t: 'join', code }),
     joinWithName: (code: string, name: string) => net.send({ t: 'join', code, displayName: name }),

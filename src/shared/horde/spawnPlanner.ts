@@ -73,6 +73,7 @@ export class SpawnPlanner {
     const valid: SpawnAnchor[] = [];
     for (const anchor of this.anchors) {
       if (!this.anchorValid(pack, anchor, tank.x, tank.z, policy?.visibleNearField ?? 18)) continue;
+      if (!this.anchorSafeFromAllTanks(anchor, policy?.visibleNearField ?? 18)) continue;
       valid.push(anchor);
     }
     if (valid.length === 0) return null;
@@ -506,6 +507,16 @@ export class SpawnPlanner {
     const cooldown = Math.max(pack.cooldownSeconds ?? 0, 0);
     if (anchor.lastUsedAt + cooldown > this.ctx.state.time) return false;
     if (this.cliffBlocked(tx, tz, anchor.x, anchor.z)) return false;
+    return true;
+  }
+
+  /** Fleet M04: spawn safety respects every living tank. */
+  private anchorSafeFromAllTanks(anchor: SpawnAnchor, visibleNearField: number): boolean {
+    for (const t of this.ctx.state.fleet.tanks) {
+      if (t.body.deadT > 0) continue;
+      const d = Math.hypot(anchor.x - t.body.x, anchor.z - t.body.z);
+      if (d < Math.max(10, visibleNearField)) return false;
+    }
     return true;
   }
 

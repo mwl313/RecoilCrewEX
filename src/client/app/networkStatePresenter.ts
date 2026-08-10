@@ -83,6 +83,7 @@ export class NetworkStatePresenter {
     truck: { active: false, x: 0, y: 0, z: 0, yaw: 0, hp: 0, waypoint: 0, escaped: false, sirenT: 0 },
     turret: { yaw: 0, pitch: 0 },
     tank: undefined as never,
+    fleetTanks: [],
     discrete: undefined as never,
     interpolated: false,
   };

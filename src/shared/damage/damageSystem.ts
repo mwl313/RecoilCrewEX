@@ -6,6 +6,8 @@ import type {
   DamageSource,
   EntityKilledEvent,
 } from './damageTypes';
+import type { TankId } from '../fleet/ownership';
+import { tankBodyById } from '../fleet/combat';
 
 /**
  * Authoritative damage application. Enemies/tank/barrels receive damage
@@ -68,9 +70,10 @@ export class DamageSystem {
       kind?: 'melee' | 'projectile' | 'collision' | 'explosive' | 'unknown';
       tier?: 'fodder' | 'specialist' | 'elite' | 'boss';
     } = {},
+    tankId?: TankId,
   ): DamageResult {
     const s = this.ctx.state;
-    const t = s.tank;
+    const t = tankId !== undefined ? tankBodyById(this.ctx, tankId) : s.tank;
     if (t.deadT > 0 || t.shieldedT > 0) return { applied: false, killed: false, amount: 0, targetId: 'tank' };
     const modified = this.ctx.progression?.modifyTankDamage(amount, source) ?? amount;
     if (modified <= 0) return { applied: false, killed: false, amount: 0, targetId: 'tank' };

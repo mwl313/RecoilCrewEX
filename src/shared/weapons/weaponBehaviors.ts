@@ -54,6 +54,7 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
           verticalScale: weaponStat(weapon, 'weapon.recoilVerticalScale', 1),
           launchThreshold: weaponStat(weapon, 'weapon.recoilGroundLaunchThreshold', 0.25),
           sourceActionSeq: actionSeq,
+          tankId: ctx.activeTankId ?? undefined,
         },
       );
       const range = ctx.rules.resolver.resolve('weapon.mgRange');

@@ -2,6 +2,7 @@ import { dist, dist2, pointInBox } from '../math';
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { ShellCombatPayload, ShellState } from '../types';
 import type { PlayerId, TankId } from '../fleet/ownership';
+import { livingTankBodies, tankIdOfBody } from '../fleet/combat';
 import { createBuiltinProjectileBehaviors } from './projectileBehaviors';
 import { ProjectileBehaviorRegistry } from './projectileBehaviorRegistry';
 import { projectileWithinVerticalBody } from '../enemies/enemyCollisionGeometry';
@@ -112,11 +113,23 @@ export class ProjectileSystem {
       }
       if (sh.kind === 'enemy') {
         const projectileRadius = sh.hitRadius ?? 0.6;
-        const capsule = resolveTankHurtCapsule(s.tank);
-        const combinedRadius = sh.tankHitRadius ?? capsule.radius + projectileRadius;
-        const tankToi = s.tank.deadT <= 0
-          ? segmentVerticalCapsuleFirstToi(start, end, capsule, combinedRadius - capsule.radius)
-          : undefined;
+        let tankToi: number | undefined;
+        let tankToiId: TankId | undefined;
+        for (const t of livingTankBodies(this.ctx)) {
+          if (t.deadT > 0) continue;
+          const capsule = resolveTankHurtCapsule(t);
+          const combinedRadius = sh.tankHitRadius ?? capsule.radius + projectileRadius;
+          const toi = segmentVerticalCapsuleFirstToi(
+            start,
+            end,
+            capsule,
+            combinedRadius - capsule.radius,
+          );
+          if (toi !== undefined && (tankToi === undefined || toi < tankToi)) {
+            tankToi = toi;
+            tankToiId = tankIdOfBody(this.ctx, t);
+          }
+        }
         const worldToi = firstWorldProjectileImpactToi(this.ctx.world, start, end, projectileRadius);
         // World wins ties so a projectile touching a wall face and the tank
         // on the same instant can never damage through the wall.
@@ -138,7 +151,7 @@ export class ProjectileSystem {
             sourcePosition: impact,
             kind: 'projectile',
             tier: sh.sourceTier,
-          });
+          }, tankToiId);
           this.ctx.eventBus.emit('projectile.impacted', {
             shellId: sh.id,
             kind: sh.kind,
@@ -173,19 +186,28 @@ export class ProjectileSystem {
       sh.y = end.y;
       sh.z = end.z;
       if (sh.kind === 'tower') {
-        const td = dist(sh.x, sh.z, s.tank.x, s.tank.z);
-        if (td < 1.05 && s.tank.deadT <= 0) {
-          this.ctx.damage.applyTank(this.ctx.rules.config.enemies.towerShotDamage, 'tower', undefined, {
-            sourcePosition: { x: sh.x, y: sh.y, z: sh.z },
-            kind: 'projectile',
-            tier: 'specialist',
-          });
-          pushEvent(this.ctx, 'hit', s.tank.x, s.tank.y + 1.2, s.tank.z, {
-            value: this.ctx.rules.config.enemies.towerShotDamage,
-            kind: 'tower',
-          });
-          continue;
+        for (const t of livingTankBodies(this.ctx)) {
+          const td = dist(sh.x, sh.z, t.x, t.z);
+          if (td < 1.05 && t.deadT <= 0) {
+            this.ctx.damage.applyTank(
+              this.ctx.rules.config.enemies.towerShotDamage,
+              'tower',
+              undefined,
+              {
+                sourcePosition: { x: sh.x, y: sh.y, z: sh.z },
+                kind: 'projectile',
+                tier: 'specialist',
+              },
+              tankIdOfBody(this.ctx, t),
+            );
+            pushEvent(this.ctx, 'hit', t.x, t.y + 1.2, t.z, {
+              value: this.ctx.rules.config.enemies.towerShotDamage,
+              kind: 'tower',
+            });
+            break;
+          }
         }
+        continue;
       }
       const h = this.ctx.world.groundHeightAt(sh.x, sh.z);
       let exploded = false;

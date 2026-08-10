@@ -1,5 +1,6 @@
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { XpShardState } from '../types';
+import { livingTankBodies } from '../fleet/combat';
 
 /**
  * Authoritative XP shard pickups. Normal kills create shards; purge never
@@ -30,8 +31,8 @@ export class XpShardSystem {
 
   update(dt: number): void {
     const s = this.ctx.state;
-    const t = s.tank;
-    if (t.deadT > 0 || !this.ctx.rules.progressionEnabled) {
+    const tanks = livingTankBodies(this.ctx);
+    if (tanks.length === 0 || !this.ctx.rules.progressionEnabled) {
       this.expire(dt);
       return;
     }
@@ -49,6 +50,15 @@ export class XpShardSystem {
         shard.collected = true;
         this.ctx.progression?.noteMissedShard(shard.value);
         continue;
+      }
+      let t = tanks[0];
+      let bestD = Math.hypot(t.x - shard.x, t.z - shard.z);
+      for (const tank of tanks) {
+        const d = Math.hypot(tank.x - shard.x, tank.z - shard.z);
+        if (d < bestD) {
+          bestD = d;
+          t = tank;
+        }
       }
       const dx = t.x - shard.x;
       const dz = t.z - shard.z;

@@ -14,9 +14,9 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M03 — Per-tank runtime and rules (COMPLETE, commit pending)
+- **Current milestone:** M04 — Two online Solo tanks vertical slice (COMPLETE, commit pending)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (see report for ending SHA)
+- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (see report for ending SHA)
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -29,7 +29,8 @@ the authoritative engineering methodology is
 | M02 Fleet state with one tank | COMPLETE (commit pending) | one-tank behavior identical through fleet collections |
 | M02 Fleet state with one tank | COMPLETE (`b48aa9b`) | one-tank behavior identical through fleet collections |
 | M03 Per-tank runtime and rules | COMPLETE (commit pending) | all singleton simulation behavior expressed through tank collection |
-| M04 Two online Solo tanks vertical slice | NOT STARTED | two players complete a match in two solo tanks |
+| M03 Per-tank runtime and rules | COMPLETE (`128bca0`) | all singleton simulation behavior expressed through tank collection |
+| M04 Two online Solo tanks vertical slice | COMPLETE (commit pending) | two players complete a match in two solo tanks |
 | M05 Generic 1–4 player fleet lobby | NOT STARTED | valid solo-tank layouts launch |
 | M06 Multiple Split-control tanks | NOT STARTED | all valid 1–4 player compositions launch and control correctly |
 | M07 Personal kill attribution and XP | NOT STARTED | killer receives XP; no other player receives/steals it |
@@ -145,6 +146,13 @@ implementation report.
   (`TODO(EX-M03)`); removal milestone M04 when callers migrate to the fleet
   system. `state.tank`/`state.turret` remain compat projections of
   `fleet.tanks[0].body`/`.turret`.
+- M04: per-client snapshots project the client's OWN tank into
+  `state.tank`/`state.turret` (single-tank client stack works unchanged).
+  `state.tank` in the shared (classic) path remains `fleet.tanks[0]`.
+- M04: `ctx.activeTankId` is a temporary match-level routing seam for
+  per-tank weapon recoil/impulses; becomes fully per-tank in M06.
+- M04: progression/relic/score/combo paths still target the primary tank
+  (documented adapter); personal progression is M07–M09.
 
 ## Protocol and migration status
 
@@ -184,6 +192,18 @@ implementation report.
   streams, edge latches, loadout, weapon system, fall tracking, respawn, and
   a per-tank `TankRulesRuntime`. MatchRuntime delegates all tank simulation
   to the fleet system; shared systems remain match-level.
+- M04 introduced the two-online-Solo-tanks vertical slice:
+  - per-tank station ownership (`MatchOwnership.byTank`) and station-routed
+    server input (solo sends both driver and gunner sections);
+  - per-enemy `targetTankId` with hysteresis, per-tank melee reservations,
+    multi-tank enemy projectile/contact/tower damage, allied tank separation,
+    multi-source flow field, all-tank spawn safety, and fleet defeat only
+    when every tank is destroyed;
+  - `FLEET_DEV_PRESET=two-solo` development preset (no lobby UI yet) with
+    per-client `assignment` messages and per-client horde replication
+    (`tierForView` + per-client trackers);
+  - remote allied tank rendering (`RemoteFrame.fleetTanks` + per-client
+    remote rigs) and solo client input (`PredictionController.sendSolo`).
 
 ## Tests run and latest results
 
@@ -208,6 +228,14 @@ implementation report.
 - M03: `npm run build` — PASS.
 - M03: netcode browser gate — 4/4 PASS excluding the proven pre-existing
   reconnect spec.
+- M04: `npm test` — 203/206 files pass; 1586/1595 tests pass (same 9
+  pre-existing failures; no new failures).
+- M04: `npm run build` — PASS.
+- M04: new `e2e/fleet-two-solo.spec.ts` — PASS (two browsers drive two
+  independent solo tanks and render the allied tank).
+- M04: netcode browser gate — 4/4 PASS excluding the proven pre-existing
+  reconnect spec (one MG timing assertion flaked under load and passed in
+  isolation at 74ms, as before).
 
 ## Browser/manual qualification performed
 
@@ -222,10 +250,12 @@ implementation report.
 
 ## Next exact task
 
-M04 — Two online Solo tanks vertical slice:
-add a second authoritative tank entity with solo network input, remote allied
-tank rendering, multi-tank targeting, allied collision, per-client horde
-relevance, and fleet defeat using a development preset.
+M05 — Generic 1–4 player fleet lobby:
+generalize the room/lobby from the fixed two-seat model to 1–4 players,
+configurable tank slots, Solo/Split modes, generic stations, claiming/moving/
+swapping, Ready validation, host fleet authority, reconnect-safe assignment,
+per-player asset readiness, and countdown invalidation, following
+`docs/UI_DESIGN_SYSTEM.md`.
 
 ## Authoritative files
 

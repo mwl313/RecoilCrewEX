@@ -2,6 +2,13 @@ import { dist2 } from '../math';
 import type { SystemContext } from '../sim/systems/systemContext';
 import type { EnemyDefinition } from '../content/schemas/enemy';
 import type { EnemyState, EnemyType } from '../types';
+import type { TankId } from '../fleet/ownership';
+import {
+  enemyTargetBody,
+  livingTankBodies,
+  nearestLivingTankBody,
+  nearestLivingTankId,
+} from '../fleet/combat';
 import { createBuiltinEnemyBehaviors } from './enemyBehaviors';
 import { EnemyBehaviorRegistry } from './enemyBehaviorRegistry';
 import { EnemyRuntimeState } from './enemyRuntimeState';
@@ -10,6 +17,8 @@ import {
   DEFAULT_MELEE_ENGAGEMENT_PROFILE,
   MeleeReservationManager,
   type MeleeCandidate,
+  type MeleeEngagementProfileData,
+  type MeleeReservation,
 } from '../monsters/meleeReservations';
 import {
   MAIN_STAGE_CURVE,
@@ -53,7 +62,7 @@ export class EnemySystem {
   /** Legacy-compatible shared dodge credit flag (one per match, as before). */
   sharedDodgeAwarded = false;
   /** Production: deterministic melee engagement reservations (match-scoped). */
-  readonly meleeReservations: MeleeReservationManager;
+  readonly meleeReservations: TankMeleeReservationFacade;
   private readonly runtimes = new Map<number, EnemyRuntimeState>();
   private readonly spawnRng: Rng;
 
@@ -64,7 +73,7 @@ export class EnemySystem {
     const profile =
       this.ctx.rules.meleeEngagementProfiles.get('meleeEngagement.default') ??
       DEFAULT_MELEE_ENGAGEMENT_PROFILE;
-    this.meleeReservations = new MeleeReservationManager(profile);
+    this.meleeReservations = new TankMeleeReservationFacade(profile);
     this.ctx.eventBus.subscribe('stageEvent', (payload) => {
       const event = payload as StageEvent;
       if (event.type === 'phaseChanged' || event.type === 'stageCleared' || event.type === 'gameOver') {
@@ -200,7 +209,11 @@ export class EnemySystem {
         const g = gates[Math.floor(rng() * gates.length)];
         const px = g.x + (rng() - 0.5) * 4;
         const pz = g.z + (rng() - 0.5) * 4;
-        if (dist2(px, pz, s.tank.x, s.tank.z) > 10 * 10) {
+        // Spawn safety respects every living tank (fleet M04).
+        const safeFromAll = livingTankBodies(this.ctx).every(
+          (t) => dist2(px, pz, t.x, t.z) > 10 * 10,
+        );
+        if (safeFromAll) {
           sx = px;
           sz = pz;
           break;
@@ -211,6 +224,8 @@ export class EnemySystem {
         sz = -30;
       }
     }
+    const target = nearestLivingTankBody(this.ctx, sx!, sz!);
+    const targetTankId = nearestLivingTankId(this.ctx, sx!, sz!) ?? undefined;
     const enemy: EnemyState = {
       id: s.nextEnemyId++,
       type,
@@ -218,7 +233,10 @@ export class EnemySystem {
       x: sx!,
       y: this.ctx.world.groundHeightAt(sx!, sz!),
       z: sz!,
-      yaw: Math.atan2(s.tank.x - sx!, s.tank.z - sz!),
+      yaw: target
+        ? Math.atan2(target.x - sx!, target.z - sz!)
+        : Math.atan2(s.fleet.tanks[0].body.x - sx!, s.fleet.tanks[0].body.z - sz!),
+      targetTankId,
       hp: spawnLock?.maxHpAtSpawn ?? enemyHp(def),
       maxHp: spawnLock?.maxHpAtSpawn ?? enemyHp(def),
       state: type === 'rammer' ? 'approach' : type === 'gunTower' ? 'idle' : 'hunt',
@@ -308,13 +326,35 @@ export class EnemySystem {
   update(dt: number): void {
     const s = this.ctx.state;
     this.ctx.enemySpatial.rebuild(s.enemies);
-    const meleeCandidates: MeleeCandidate[] = [];
+    // Refresh each living enemy's authoritative target with hysteresis:
+    // keep the current target unless it is disabled or a candidate is
+    // substantially closer (design 27.3).
+    for (const e of s.enemies) {
+      if (!e.alive) continue;
+      const current = this.ctx.state.fleet.tanks.find(
+        (t) => t.id === e.targetTankId && t.body.deadT <= 0,
+      );
+      const nearest = nearestLivingTankBody(this.ctx, e.x, e.z);
+      const nearestId = nearestLivingTankId(this.ctx, e.x, e.z);
+      if (current && nearest) {
+        const currentD = (current.body.x - e.x) ** 2 + (current.body.z - e.z) ** 2;
+        const nearestD = (nearest.x - e.x) ** 2 + (nearest.z - e.z) ** 2;
+        // Only retarget when the nearest tank is substantially closer
+        // (threshold 1.4x distance), preventing per-tick thrash.
+        if (nearestD * 2.0 < currentD) e.targetTankId = nearestId ?? undefined;
+      } else {
+        e.targetTankId = nearestId ?? undefined;
+      }
+    }
+    const meleeByTank = new Map<TankId, MeleeCandidate[]>();
     for (const e of s.enemies) {
       if (!e.alive) continue;
       const def = this.defFor(e);
       if (!isMonster(def) || def.attack.type !== 'melee') continue;
-      const dx = s.tank.x - e.x;
-      const dz = s.tank.z - e.z;
+      const target = enemyTargetBody(this.ctx, e);
+      const targetId = e.targetTankId ?? 0;
+      const dx = target.x - e.x;
+      const dz = target.z - e.z;
       const d = Math.hypot(dx, dz) || 1;
       const monsterDims = resolveMonsterDimensions(def.id, def.sizeClass, def.tier, def.optionalVariantScale);
       const geometry = resolveMonsterEngagementGeometry({
@@ -322,7 +362,7 @@ export class EnemySystem {
         tankRadius: this.ctx.rules.config.arena.tankRadius,
         authoredAttackReach: def.attack.range,
       });
-      meleeCandidates.push({
+      const candidate: MeleeCandidate = {
         id: e.id,
         x: e.x,
         z: e.z,
@@ -333,11 +373,28 @@ export class EnemySystem {
         distanceToTank: d,
         // Reservation angles are tank->enemy bearings so a reserved enemy
         // physically approaches its own side of the attack ring.
-        angleToTank: Math.atan2(e.x - s.tank.x, e.z - s.tank.z),
+        angleToTank: Math.atan2(e.x - target.x, e.z - target.z),
         lastDamageAt: 0,
-      });
+      };
+      const bucket = meleeByTank.get(targetId) ?? [];
+      bucket.push(candidate);
+      meleeByTank.set(targetId, bucket);
     }
-    this.meleeReservations.update(s.tank.x, s.tank.z, meleeCandidates, s.time);
+    for (const entity of s.fleet.tanks) {
+      const candidates = meleeByTank.get(entity.id) ?? [];
+      if (entity.body.deadT > 0) {
+        // A disabled tank releases all its reservations.
+        for (const candidate of candidates) this.meleeReservations.release(candidate.id);
+        continue;
+      }
+      this.meleeReservations.update(
+        entity.id,
+        entity.body.x,
+        entity.body.z,
+        candidates,
+        s.time,
+      );
+    }
     const policy = this.lodPolicy();
     for (const e of s.enemies) {
       let runtime = this.runtimes.get(e.id);
@@ -434,7 +491,7 @@ export class EnemySystem {
   ): 0 | 1 | 2 | 3 {
     const policy = this.lodPolicy();
     if (!policy) return 0;
-    const t = this.ctx.state.tank;
+    const t = enemyTargetBody(this.ctx, e);
     const d = Math.hypot(e.x - t.x, e.z - t.z);
     let tier = runtime.tier;
     if (tier === 0) {
@@ -456,6 +513,27 @@ export class EnemySystem {
     if (lastImpulse > 0 && lastImpulse > this.ctx.state.time - 0.5) return 0;
     runtime.tier = tier as 0 | 1 | 2 | 3;
     return runtime.tier;
+  }
+
+  /**
+   * Per-client replication tier: distance from an explicit view center
+   * (the client's own tank), with the same promotion overrides as the
+   * authoritative tier. No hysteresis — used only for replication.
+   */
+  tierForView(e: EnemyState, x: number, z: number): 0 | 1 | 2 | 3 {
+    const policy = this.lodPolicy();
+    if (!policy) return 0;
+    const d = Math.hypot(e.x - x, e.z - z);
+    let tier = 0;
+    if (d > policy.tier0Leave) tier = 1;
+    if (d > policy.tier1Leave) tier = 2;
+    if (d > policy.tier2Leave) tier = 3;
+    if (isPersistentThreat(e)) return 0;
+    if (e.telegraph > 0 || e.flash > 0) return 0;
+    if (e.state === 'lock' || e.state === 'telegraph' || e.state === 'charge' || e.state === 'fire') return 0;
+    const lastImpulse = e.lastImpulseT ?? -9;
+    if (lastImpulse > 0 && lastImpulse > this.ctx.state.time - 0.5) return 0;
+    return tier as 0 | 1 | 2 | 3;
   }
 
   /** LOD is only active when a mode enforces the horde stage. */
@@ -494,6 +572,66 @@ function maximumEnemyCollisionRadius(definitions: Iterable<EnemyDefinition>): nu
     maximum = Math.max(maximum, radius);
   }
   return maximum;
+}
+
+/**
+ * Per-tank melee reservation facade: one `MeleeReservationManager` per tank
+ * so attack windows are isolated per target (design 29). The facade keeps
+ * the legacy single-manager API for behavior lookups.
+ */
+class TankMeleeReservationFacade {
+  private readonly managers = new Map<TankId, MeleeReservationManager>();
+
+  constructor(private readonly profile: MeleeEngagementProfileData) {}
+
+  get size(): number {
+    let total = 0;
+    for (const manager of this.managers.values()) total += manager.size;
+    return total;
+  }
+
+  private managerFor(tankId: TankId): MeleeReservationManager {
+    let manager = this.managers.get(tankId);
+    if (!manager) {
+      manager = new MeleeReservationManager(this.profile);
+      this.managers.set(tankId, manager);
+    }
+    return manager;
+  }
+
+  update(
+    tankId: TankId,
+    tankX: number,
+    tankZ: number,
+    candidates: readonly MeleeCandidate[],
+    now: number,
+  ): void {
+    this.managerFor(tankId).update(tankX, tankZ, candidates, now);
+  }
+
+  hasReservation(ownerId: number): boolean {
+    for (const manager of this.managers.values()) {
+      if (manager.hasReservation(ownerId)) return true;
+    }
+    return false;
+  }
+
+  reservation(ownerId: number): MeleeReservation | undefined {
+    for (const manager of this.managers.values()) {
+      const reservation = manager.reservation(ownerId);
+      if (reservation) return reservation;
+    }
+    return undefined;
+  }
+
+  release(ownerId: number): void {
+    for (const manager of this.managers.values()) manager.release(ownerId);
+  }
+
+  releaseAll(): void {
+    for (const manager of this.managers.values()) manager.releaseAll();
+    this.managers.clear();
+  }
 }
 
 function tierFrequency(policy: EnemyLodPolicyDefinition, tier: 0 | 1 | 2 | 3): number {

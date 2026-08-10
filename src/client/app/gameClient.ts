@@ -22,6 +22,8 @@ import type { GunnerActionType } from '../../shared/net/protocol';
 import type { TankImpulseWire } from '../../shared/effects/tankImpulseSystem';
 import type { TankId } from '../../shared/fleet/ownership';
 import { FLEET_DEFAULT_TANK_ID } from '../../shared/fleet/ownership';
+import type { TankStation } from '../../shared/fleet/ownership';
+import type { FleetTankView, RemoteFrame } from '../prediction/remoteInterpolator';
 import type { DriverInput } from '../../shared/types';
 import type { ContentPack } from '../../shared/content/contentPack';
 import { MULTIPLAYER_SESSION, SINGLE_PLAYER_SESSION, type GameSessionContext } from '../../shared/session/gameSessionKind';
@@ -90,6 +92,8 @@ export class GameClient {
   singlePlayerMatch: Match | null = null;
   role: Role = 'driver';
   private tankId: TankId = FLEET_DEFAULT_TANK_ID;
+  private station: TankStation | null = null;
+  private readonly remoteTankRigs = new Map<TankId, TankRig>();
   session: GameSessionContext = MULTIPLAYER_SESSION;
   time = 0;
   private raf = 0;
@@ -372,6 +376,25 @@ export class GameClient {
   setTankId(tankId: TankId): void {
     this.tankId = tankId;
     this.prediction.setTankId(tankId);
+  }
+
+  /** Authoritative station for this client (solo sends both input sections). */
+  setStation(station: TankStation | null): void {
+    this.station = station;
+  }
+
+  getStation(): TankStation | null {
+    return this.station;
+  }
+
+  /** Test diagnostics: local tank id + remote allied rig poses. */
+  fleetViewDiagnostics(): Array<{ tankId: TankId; x: number; y: number; z: number }> {
+    return [...this.remoteTankRigs].map(([tankId, rig]) => ({
+      tankId,
+      x: rig.chassis.position.x,
+      y: rig.chassis.position.y,
+      z: rig.chassis.position.z,
+    }));
   }
 
   startOnline(role: Role): void {
@@ -751,6 +774,7 @@ export class GameClient {
 
   private resetState(): void {
     this.registry.reset();
+    this.clearRemoteTankRigs();
     this.presenter.reset();
     this.prediction.reset({ preserveSequences: this.session.kind === 'multiplayer' });
     this.aggregateSectors.reset();
@@ -969,6 +993,7 @@ export class GameClient {
       yaw: audioCamera.yaw,
     });
     if (frame && renderTank) this.presenter.syncWorld(frame, renderTank, dt);
+    if (frame) this.syncRemoteTanks(frame);
     if (this.presenter.latest) {
       const latest = this.presenter.latest;
       this.onFrame?.(latest);
@@ -1106,9 +1131,62 @@ export class GameClient {
     netcodeMetrics.mainRenderMs = performance.now() - renderT0;
   }
 
+  /**
+   * Fleet M04: present every allied tank that is not locally controlled as a
+   * remote interpolated rig. The local tank keeps its predicted path; remote
+   * tanks follow the authoritative fleet views.
+   */
+  private syncRemoteTanks(frame: RemoteFrame): void {
+    const wanted = new Set<TankId>();
+    for (const view of frame.fleetTanks) {
+      if (view.tankId === this.tankId) continue;
+      wanted.add(view.tankId);
+      let rig = this.remoteTankRigs.get(view.tankId);
+      if (!rig) {
+        rig = this.assets.tankRig(this.tankRig.rigDefinition);
+        this.world.scene.add(rig.chassis);
+        this.remoteTankRigs.set(view.tankId, rig);
+      }
+      this.applyRemoteTankPose(rig, view);
+    }
+    for (const [id, rig] of [...this.remoteTankRigs]) {
+      if (wanted.has(id)) continue;
+      this.world.scene.remove(rig.chassis);
+      this.remoteTankRigs.delete(id);
+    }
+  }
+
+  private applyRemoteTankPose(rig: TankRig, view: FleetTankView): void {
+    const t = view.body;
+    rig.chassis.position.set(t.x, t.y, t.z);
+    rig.chassis.rotation.set(-t.pitch, t.yaw, t.roll);
+    rig.turret.rotation.y = view.turret.yaw;
+    rig.barrel.rotation.x = -view.turret.pitch;
+  }
+
+  private clearRemoteTankRigs(): void {
+    for (const rig of this.remoteTankRigs.values()) {
+      this.world.scene.remove(rig.chassis);
+    }
+    this.remoteTankRigs.clear();
+  }
+
   private sendInputs(): void {
     if (!this.onSendInput || this.suppressAutoInput || this.progressionInput.active()) return;
-    if (this.role === 'driver') {
+    if (this.station === 'solo') {
+      // Solo control: one sequenced frame carries both driver and gunner
+      // sections for the player's own tank.
+      const fresh = this.sampleDriverInput();
+      this.lastPredictInput = { ...fresh };
+      const turret = this.prediction.getTurretSpaces();
+      this.prediction.sendSolo({ ...fresh }, {
+        aimYaw: turret.desiredYawLocal,
+        aimPitch: turret.desiredPitch,
+        primary: this.mouseDown('primary'),
+        secondary: this.mouseDown('secondary'),
+      });
+      this.input.clearDriverEdges();
+    } else if (this.role === 'driver') {
       // Re-sample at send time: a key pressed since the frame sample must
       // still land in this sequenced frame (never lost between sends).
       const fresh = this.sampleDriverInput();
@@ -1150,6 +1228,28 @@ export class GameClient {
     secondary?: boolean;
   }): void {
     if (!this.session.networked || !this.onSendInput) return;
+    if (this.station === 'solo') {
+      const driver = {
+        throttle: data.throttle ?? 0,
+        steer: data.steer ?? 0,
+        dashPressed: data.dashPressed === true,
+        jumpPressed: data.jumpPressed === true,
+      };
+      const turret = this.prediction.getTurretSpaces();
+      this.onSendInput({
+        t: 'input',
+        seq: this.prediction.nextSeq(),
+        tankId: this.tankId,
+        driver,
+        gunner: {
+          aimYaw: data.aimYaw ?? turret.desiredYawLocal,
+          aimPitch: data.aimPitch ?? turret.desiredPitch,
+          primary: data.primary === true,
+          secondary: data.secondary === true,
+        },
+      });
+      return;
+    }
     if (role === 'driver') {
       const input = {
         throttle: data.throttle ?? 0,
@@ -1653,6 +1753,7 @@ export class GameClient {
 
   destroy(): void {
     this.running = false;
+    this.clearRemoteTankRigs();
     this.monsterRunPreparationGeneration++;
     this.monsterRunPreparation = null;
     cancelAnimationFrame(this.raf);

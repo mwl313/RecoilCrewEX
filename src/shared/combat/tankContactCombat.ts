@@ -1,5 +1,6 @@
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { EnemyState } from '../types';
+import type { TankId } from '../fleet/ownership';
 import { intervalOverlapsTankHurtCapsule, resolveTankHurtCapsule } from './tankHurtVolume';
 
 /**
@@ -11,16 +12,21 @@ import { intervalOverlapsTankHurtCapsule, resolveTankHurtCapsule } from './tankH
  * Enemy-to-tank contact attacks remain owned by enemy behaviors.
  */
 export class TankContactCombat {
-  /** Per-enemy last Dash-hit time (bounded by cooldown pruning). */
-  private readonly lastDashHit = new Map<number, number>();
-  private readonly lastRoadkillHit = new Map<number, number>();
+  /** Per-tank per-enemy last Dash-hit time (bounded by cooldown pruning). */
+  private readonly lastDashHit = new Map<string, number>();
+  private readonly lastRoadkillHit = new Map<string, number>();
   private readonly nearby: EnemyState[] = [];
 
   constructor(private readonly ctx: SystemContext) {}
 
   update(): void {
+    for (const entity of this.ctx.state.fleet.tanks) {
+      this.updateForTank(entity.id, entity.body);
+    }
+  }
+
+  private updateForTank(tankId: TankId, t: (typeof this.ctx.state.fleet.tanks)[number]['body']): void {
     const s = this.ctx.state;
-    const t = s.tank;
     if (t.deadT > 0) return;
 
     const tankCfg = this.ctx.rules.config.tank;
@@ -32,13 +38,13 @@ export class TankContactCombat {
     const tankContactCapsule = resolveTankHurtCapsule(t);
 
     // Prune expired per-target entries so the map never grows unbounded.
-    for (const [id, at] of [...this.lastDashHit]) {
-      if (s.time - at >= perTargetCooldown) this.lastDashHit.delete(id);
+    for (const [key, at] of [...this.lastDashHit]) {
+      if (s.time - at >= perTargetCooldown) this.lastDashHit.delete(key);
     }
     const roadkill = this.ctx.progression?.roadkillParams() ?? null;
     if (roadkill) {
-      for (const [id, at] of [...this.lastRoadkillHit]) {
-        if (s.time - at >= roadkill.perTargetCooldownSeconds) this.lastRoadkillHit.delete(id);
+      for (const [key, at] of [...this.lastRoadkillHit]) {
+        if (s.time - at >= roadkill.perTargetCooldownSeconds) this.lastRoadkillHit.delete(key);
       }
     } else {
       this.lastRoadkillHit.clear();
@@ -59,9 +65,10 @@ export class TankContactCombat {
       if (!intervalOverlapsTankHurtCapsule(e.y, e.y + collisionHeight, tankContactCapsule)) continue;
       // Normal contact: zero enemy damage by design (contactDamage = 0).
       if (dashActive) {
-        const last = this.lastDashHit.get(e.id);
+        const key = `${tankId}:${e.id}`;
+        const last = this.lastDashHit.get(key);
         if (last !== undefined && s.time - last < perTargetCooldown) continue;
-        this.lastDashHit.set(e.id, s.time);
+        this.lastDashHit.set(key, s.time);
         if (dashDamage <= 0) continue;
 
         const result = this.ctx.damage.applyEnemy(e, dashDamage, 'dash');
@@ -82,6 +89,7 @@ export class TankContactCombat {
           id: e.id,
           value: dashDamage,
           kind: result.killed ? 'kill' : 'hit',
+          tankId,
         });
         continue;
       }
@@ -91,9 +99,10 @@ export class TankContactCombat {
         const speed = Math.hypot(t.vx, t.vz);
         const maxSpeed = this.ctx.rules.resolver.resolve('tank.forwardSpeed');
         if (speed >= maxSpeed * roadkill.minimumSpeedRatio) {
-          const last = this.lastRoadkillHit.get(e.id);
+          const key = `${tankId}:${e.id}`;
+          const last = this.lastRoadkillHit.get(key);
           if (last === undefined || s.time - last >= roadkill.perTargetCooldownSeconds) {
-            this.lastRoadkillHit.set(e.id, s.time);
+            this.lastRoadkillHit.set(key, s.time);
             const speedRatio = speed / Math.max(0.001, maxSpeed);
             const coefficient =
               roadkill.baseDamageCoefficient +
@@ -122,6 +131,7 @@ export class TankContactCombat {
               id: e.id,
               value: damage,
               kind: result.killed ? 'kill' : 'hit',
+              tankId,
             });
           }
         }

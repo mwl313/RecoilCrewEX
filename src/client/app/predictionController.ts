@@ -227,6 +227,16 @@ export class PredictionController {
     netcodeMetrics.markInput(performance.now());
   }
 
+  /** Solo control: one sequenced frame with both driver and gunner sections. */
+  sendSolo(driver: DriverInput, gunner: GunnerInput): void {
+    const seq = this.nextSeq();
+    this.predictor?.pushInput(seq, driver, this.tankId);
+    this.pendingAimFrames.push({ seq, aimYaw: gunner.aimYaw, aimPitch: gunner.aimPitch });
+    if (this.pendingAimFrames.length > 16) this.pendingAimFrames.shift();
+    this.callbacks.send({ t: 'input', seq, tankId: this.tankId, driver, gunner });
+    netcodeMetrics.markInput(performance.now());
+  }
+
   sendGunner(input: GunnerInput): void {
     const seq = this.nextSeq();
     this.pendingAimFrames.push({ seq, aimYaw: input.aimYaw, aimPitch: input.aimPitch });

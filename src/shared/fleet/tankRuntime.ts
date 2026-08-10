@@ -250,12 +250,12 @@ export class TankRuntime {
           this.push('assist', t.x, t.y, t.z, { label: 'LAUNCHED' }),
         onJump: () =>
           this.push('jump', t.x, t.y, t.z, {
-            playerId: this.ctx.ownership.driverPlayerId ?? undefined,
+            playerId: this.ctx.ownershipFor(this.tankId).driverPlayerId ?? undefined,
           }),
         onDash: () => {
           this.push('dash', t.x, t.y, t.z, {
             yaw: t.yaw,
-            playerId: this.ctx.ownership.driverPlayerId ?? undefined,
+            playerId: this.ctx.ownershipFor(this.tankId).driverPlayerId ?? undefined,
           });
           this.ctx.progression.notifyDash();
         },
@@ -310,6 +310,7 @@ export class TankRuntime {
 
   /** Apply latched gunner edges then step the per-tank weapon system. */
   weaponStep(dt: number, input: GunnerInput): void {
+    this.ctx.activeTankId = this.tankId;
     this.weaponSystem.applyEdges(this.gunnerEdgeLatches);
     this.gunnerEdgeLatches = {
       mgStart: false,
@@ -318,6 +319,7 @@ export class TankRuntime {
       secondaryReleased: false,
     };
     this.weaponSystem.update(dt, input);
+    this.ctx.activeTankId = null;
   }
 
   private respawn(): void {

@@ -2,6 +2,7 @@ import { clamp, dist } from '../math';
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { PickupDefinition } from '../content/schemas/pickup';
 import type { PickupState, ScrapKind } from '../types';
+import { livingTankBodies } from '../fleet/combat';
 
 /**
  * Authoritative pickup system. Pickup life/magnet come from validated pickup
@@ -46,9 +47,9 @@ export class PickupSystem {
 
   update(dt: number): void {
     const s = this.ctx.state;
-    const t = s.tank;
-    if (t.deadT > 0) return;
     const magnetMult = this.ctx.rules.matchConfig.pickupMagnet;
+    const tanks = livingTankBodies(this.ctx);
+    if (tanks.length === 0) return;
     for (const p of s.pickups) {
       if (p.collected) continue;
       p.life -= dt;
@@ -56,17 +57,25 @@ export class PickupSystem {
         p.collected = true;
         continue;
       }
-      const d = dist(p.x, p.z, t.x, t.z);
+      let bestTank = tanks[0];
+      let bestD = dist(p.x, p.z, bestTank.x, bestTank.z);
+      for (const tank of tanks) {
+        const candidate = dist(p.x, p.z, tank.x, tank.z);
+        if (candidate < bestD) {
+          bestD = candidate;
+          bestTank = tank;
+        }
+      }
       const magnet = this.defFor(p.kind).magnetRadius * magnetMult;
-      if (d < magnet) {
-        const pull = 11 + (magnet - d) * 1.4;
-        const nx = (t.x - p.x) / (d || 1);
-        const nz = (t.z - p.z) / (d || 1);
+      if (bestD < magnet) {
+        const pull = 11 + (magnet - bestD) * 1.4;
+        const nx = (bestTank.x - p.x) / (bestD || 1);
+        const nz = (bestTank.z - p.z) / (bestD || 1);
         p.x += nx * pull * dt;
         p.z += nz * pull * dt;
-        p.y += (t.y + 0.7 - p.y) * clamp(dt * 3, 0, 1);
+        p.y += (bestTank.y + 0.7 - p.y) * clamp(dt * 3, 0, 1);
       }
-      if (d < 1.15) {
+      if (bestD < 1.15) {
         p.collected = true;
         this.collect(p);
       }
