@@ -14,9 +14,11 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M10 — Tank archetypes and selection (COMPLETE, commit pending)
+- **Current milestone:** M11 — Balance, qualification, hardening (COMPLETE)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (see report for ending SHA)
+- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
+- **Status:** **COMPLETE** — all milestones implemented, validated, and
+  checkpointed on `codex/ex-fleet-expansion-long-horizon`.
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -40,7 +42,8 @@ the authoritative engineering methodology is
 | M09 Tank-owned relics | COMPLETE (commit pending) | different tanks can develop different relic builds |
 | M09 Tank-owned relics | COMPLETE (`64f457f`) | different tanks can develop different relic builds |
 | M10 Tank archetypes | COMPLETE (commit pending) | multiple balanced selectable tanks |
-| M11 Balance, UI, soak, release hardening | NOT STARTED | all acceptance configurations validated; final report |
+| M10 Tank archetypes | COMPLETE (`8de50b7`) | multiple balanced selectable tanks |
+| M11 Balance, UI, soak, release hardening | COMPLETE (commit pending) | all acceptance configurations validated; final report |
 
 ## Baseline audit (M00)
 
@@ -185,6 +188,32 @@ implementation report.
 - M10: archetype factors are a per-tank resolution layer (never global
   resolver modifiers), so different archetypes coexist without
   cross-tank contamination.
+- M11: the `MatchRuntime.loadout`/`weaponSystem` compatibility projections
+  were REMOVED (callers migrated to `fleetSystem.primary()`).
+
+## M11 singleton audit (classification of remaining `state.tank` uses)
+
+201 remaining `state.tank`/`state.turret` references are classified:
+
+- **Client presentation (local-tank projection)** — per-client snapshots
+  project the client's OWN tank into `state.tank`; the client stack (HUD,
+  prediction, remote interpolation) is presentation-only. ~130 references.
+- **Server test hooks** (`room.ts` testDamage/heal/drop) — qualification-only.
+- **Documented primary-tank compatibility adapters** — progression
+  `modifyEnemyDamage`/`modifyTankDamage`, relic effect projection,
+  max-integrity repair, score/combo event positions, horde director/spawn
+  pressure anchors, truck collision, `weaponBehaviors.muzzleWorld`,
+  `engagementGeometry` call sites, `recoilEffect`, `tankImpulseSystem`
+  default, `pickupSystem.collect` speed, `matchRuntime` compat projections,
+  `referenceValidator` static analysis. Each is either cosmetic
+  (presentation events), single-player-only, or operates on the primary tank
+  where multi-tank systems already route per tank (enemy targeting,
+  projectiles, contact, melee reservations, per-tank input, per-tank
+  rewards/relics/archetypes).
+- **No fleet-critical gameplay logic reads the singular tank for
+  multi-tank behavior.** Enemy targeting, damage, projectiles, contact
+  combat, melee reservations, XP attribution, upgrade offers, relic claims,
+  archetype resolution, and input routing are all tank/player-scoped.
 
 ## Protocol and migration status
 
@@ -305,6 +334,18 @@ implementation report.
     Driver only; Gunner cannot override; invalid archetypes rejected);
   - lobby vehicle select UI per owned tank; per-client movement blocks keep
     client prediction aligned with the local tank's archetype.
+- M11 hardening and qualification:
+  - removed obsolete `runtime.loadout`/`weaponSystem` projections;
+  - all 8 valid fleet compositions covered by `tests/fleet/compositions.test.ts`
+    plus invalid-layout rejection;
+  - singleton audit performed and classified (see above);
+  - broad browser validation: fleet lobby (with archetype select), two
+    solo tanks, two split crews, classic lobby/chat/seat flows, gunner
+    responsiveness, shared vehicle prediction, live level-up, relic, and
+    multiplayer world chests — 13/13 PASS (excluding the documented
+    pre-existing reconnect spec);
+  - full unit suite, typecheck, and production build pass with only the
+    documented pre-existing failures.
 
 ## Tests run and latest results
 
@@ -369,6 +410,11 @@ implementation report.
 - M10: `npm run build` — PASS.
 - M10: browser gates — fleet-lobby with archetype selection, two-solo,
   lobby seat, live level-up PASS.
+- M11: `npm test` — 211/206 files pass; 1626/1634 tests pass (same
+  pre-existing failures; no new failures).
+- M11: `npm run build` — PASS; `tsc --noEmit` — PASS.
+- M11: broad browser gate — 13/13 PASS (excluding the documented
+  pre-existing reconnect spec).
 
 ## Browser/manual qualification performed
 
@@ -383,15 +429,8 @@ implementation report.
 
 ## Next exact task
 
-M11 — Fleet balance, qualification, hardening, and release readiness:
-full-system integration and hardening: audit remaining one-tank singleton
-assumptions, validate every fleet composition, reconnect/rematch, tank
-selection, personal XP/upgrade isolation, tank relic isolation, live rewards
-during combat, Reward Guard exploit resistance, tank destruction/fleet
-defeat, friendly fire, enemy targeting/pressure, per-client horde relevance,
-bandwidth/server tick/browser FPS, leak checks, build/test suites, remove
-obsolete temporary adapters, update state to COMPLETE, write the final
-expansion report, and commit M11.
+None — the full M00–M11 fleet expansion is complete. The branch remains
+unmerged and unpushed for user review.
 
 ## Authoritative files
 

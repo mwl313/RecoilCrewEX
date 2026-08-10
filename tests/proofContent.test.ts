@@ -62,7 +62,7 @@ describe('proof weapon (Rapid Cannon)', () => {
     expect(runtime.state.shells.length).toBe(1);
     expect(runtime.state.turret.cannonCooldown).toBeCloseTo(0.5, 3);
     // No MatchRuntime edit needed: the loadout references the new weapon id.
-    expect(runtime.loadout.secondary.id).toBe('weapon.rapidCannon');
+    expect(runtime.fleetSystem.primary().loadout.secondary.id).toBe('weapon.rapidCannon');
   });
 });
 

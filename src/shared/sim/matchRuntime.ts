@@ -22,8 +22,6 @@ import { isMonster } from '../enemies/monsterCompat';
 import type { GunnerActionType } from '../net/protocol';
 import { createNetcodeOpState, recordOp } from './opLog';
 import type { TankImpulseWire } from '../effects/tankImpulseSystem';
-import type { LoadoutRuntime } from '../weapons/loadoutRuntime';
-import type { WeaponSystem } from '../weapons/weaponSystem';
 import type { StageEvent } from '../stage/stageTypes';
 import type {
   BarrelState,
@@ -256,18 +254,6 @@ export class MatchRuntime {
     return this.rules.matchConfig;
   }
 
-  /**
-   * TODO(EX-M03): temporary per-tank projections. The fleet system owns the
-   * real per-tank loadout/weapon runtime; these accessors keep legacy callers
-   * and tests working until they migrate to `fleetSystem.getTank(...)`.
-   */
-  get loadout(): LoadoutRuntime {
-    return this.fleetSystem.primary().loadout;
-  }
-
-  get weaponSystem(): WeaponSystem {
-    return this.fleetSystem.primary().weaponSystem;
-  }
 
   constructor(
     matchId: string,

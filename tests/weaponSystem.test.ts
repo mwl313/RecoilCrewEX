@@ -33,16 +33,16 @@ function pitchTo(target: { x: number; y: number; z: number }, tank: { x: number;
 describe('loadout resolution', () => {
   it('maps primary/secondary (and optional ability) on both rule paths', () => {
     const legacy = new Match('loadout-legacy');
-    expect(legacy.runtime.loadout.primary.id).toBe('weapon.machineGun');
-    expect(legacy.runtime.loadout.secondary.id).toBe('weapon.mainCannon');
-    expect(legacy.runtime.loadout.ability).toBeNull();
-    expect(legacy.runtime.loadout.primary.definition.behaviorId).toBe('weapon.hitscan');
-    expect(legacy.runtime.loadout.secondary.definition.behaviorId).toBe('weapon.projectile');
+    expect(legacy.runtime.fleetSystem.primary().loadout.primary.id).toBe('weapon.machineGun');
+    expect(legacy.runtime.fleetSystem.primary().loadout.secondary.id).toBe('weapon.mainCannon');
+    expect(legacy.runtime.fleetSystem.primary().loadout.ability).toBeNull();
+    expect(legacy.runtime.fleetSystem.primary().loadout.primary.definition.behaviorId).toBe('weapon.hitscan');
+    expect(legacy.runtime.fleetSystem.primary().loadout.secondary.definition.behaviorId).toBe('weapon.projectile');
 
     const content = MatchRuntime.fromContentPack(pack, 'loadout-content');
-    expect(content.loadout.primary.id).toBe('weapon.machineGun');
-    expect(content.loadout.secondary.id).toBe('weapon.mainCannon');
-    expect(content.loadout.ability).toBeNull();
+    expect(content.fleetSystem.primary().loadout.primary.id).toBe('weapon.machineGun');
+    expect(content.fleetSystem.primary().loadout.secondary.id).toBe('weapon.mainCannon');
+    expect(content.fleetSystem.primary().loadout.ability).toBeNull();
   });
 
   it('uses the generic primary/secondary/ability wire actions directly', () => {
@@ -324,7 +324,7 @@ describe('a test weapon using an existing behavior without editing MatchRuntime'
     const variant = new ContentLoader().loadFromRecords(m, files);
     const runtime = MatchRuntime.fromContentPack(variant, 'test-weapon');
     runtime.systems.capabilities.revoke('cannon.charge');
-    expect(runtime.loadout.secondary.id).toBe('weapon.testRapidCannon');
+    expect(runtime.fleetSystem.primary().loadout.secondary.id).toBe('weapon.testRapidCannon');
     expect(runtime.mcfg.cannonCooldown).toBe(0.4); // resolved from the new weapon
 
     const bug = runtime.spawnEnemy('scrapBug', 10, 0)!;
@@ -363,6 +363,4 @@ function loadRealPackRecords(): { manifest: unknown; files: Record<string, unkno
 function deepClone(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value));
 }
-
-
 

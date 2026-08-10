@@ -20,8 +20,10 @@ describe('relic trigger effects (progression08)', () => {
     enemy.y = muzzle.y + muzzle.dy * 5 - 0.6;
     const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const hp = enemy.hp;
-    const primary = m.weaponSystem.loadout.primary;
-    m.weaponSystem.behaviors.require(primary.definition.behaviorId).fire(m.systems, primary.definition, primary.state);
+    const primary = m.fleetSystem.primary().weaponSystem.loadout.primary;
+    m.fleetSystem.primary().weaponSystem.behaviors
+      .require(primary.definition.behaviorId)
+      .fire(m.systems, primary.definition, primary.state);
     random.mockRestore();
     expect(hp - enemy.hp).toBeCloseTo(3.6);
 

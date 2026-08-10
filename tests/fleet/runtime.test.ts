@@ -23,9 +23,9 @@ describe('per-tank runtime (M03)', () => {
     const b = new MatchRuntime('m03-b', 'none');
     expect(a.fleetSystem.primary().weaponSystem).not.toBe(b.fleetSystem.primary().weaponSystem);
     expect(a.fleetSystem.primary().loadout).not.toBe(b.fleetSystem.primary().loadout);
-    // Legacy projections still expose the primary tank's runtimes.
-    expect(a.weaponSystem).toBe(a.fleetSystem.primary().weaponSystem);
-    expect(a.loadout).toBe(a.fleetSystem.primary().loadout);
+    // M11: legacy match-level projections were removed.
+    expect('weaponSystem' in a).toBe(false);
+    expect('loadout' in a).toBe(false);
   });
 
   it('routes driver/gunner input into the owning tank runtime', () => {
