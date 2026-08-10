@@ -1,0 +1,8 @@
+{
+  "id": "loadout.truckHunter",
+  "label": "Truck Hunter Loadout",
+  "behaviors": [],
+  "primary": "weapon.machineGun",
+  "secondary": "weapon.rapidCannon",
+  "turret": { "responseMode": "instant", "turnRate": 60, "pitchFollowRate": 40, "maxPitch": 1.5707963267948966, "minPitch": -1.5707963267948966 }
+}

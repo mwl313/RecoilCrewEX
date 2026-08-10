@@ -1,0 +1,14 @@
+{
+  "id": "horde.farming.phase1",
+  "label": "Farming Phase 1",
+  "durationSeconds": 60,
+  "entityTargetStart": 20,
+  "entityTargetEnd": 32,
+  "threatTargetStart": 25,
+  "threatTargetEnd": 42,
+  "spawnIncomeStart": 1.6,
+  "spawnIncomeEnd": 2.4,
+  "nearbyTargetMinimum": 14,
+  "nearbyTargetMaximum": 20,
+  "eligiblePackTags": ["farming"]
+}

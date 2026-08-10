@@ -1,0 +1,13 @@
+{
+  "id": "horde.populationLimits.main",
+  "label": "Main Stage Population Limits",
+  "hardEntityCap": 300,
+  "ambientSoftEntityCap": 96,
+  "ambientSoftThreatCap": 125,
+  "waveSoftEntityCap": 120,
+  "waveSoftThreatCap": 150,
+  "eliteAndBossReserve": 16,
+  "technicalEmergencyReserve": 8,
+  "aggregateVisualCap": 500,
+  "maximumStoredBudget": 40
+}

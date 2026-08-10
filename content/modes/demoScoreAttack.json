@@ -1,0 +1,36 @@
+{
+  "id": "mode.demoScoreAttack",
+  "label": "Demo Score Attack",
+  "description": "The classic Recoil Crew score-attack loop; the permanent regression fixture.",
+  "mapProfileId": "map.urban400Prototype",
+  "difficulty": "difficulty.standard",
+  "tank": "tank.default",
+  "loadout": "loadout.default",
+  "objectives": ["objective.highScore"],
+  "spawnDirector": "spawn.director.demoScoreAttack",
+  "hordeDirector": "horde.mainStage",
+  "scoring": "scoring.demoScoreAttack",
+  "results": "results.demoScoreAttack",
+  "presentation": "presentation.demoScoreAttack",
+  "defaultCapabilities": ["cannon.charge"],
+  "session": {
+    "kind": "multiplayer",
+    "networkRequired": true,
+    "controlScheme": "assignedRole",
+    "showRoleIdentity": true,
+    "showPeerStatus": true,
+    "allowRoleSwap": false,
+    "resultsFlow": "crewRematchVote"
+  },
+  "rematch": {
+    "modifiers": [
+      "difficulty.doubleBarrel",
+      "difficulty.soapTracks",
+      "difficulty.moonYard",
+      "difficulty.volatileInventory",
+      "difficulty.scrapMagnet",
+      "difficulty.overclocked"
+    ]
+  },
+  "behaviors": ["behavior.mode.demoScoreAttack"]
+}

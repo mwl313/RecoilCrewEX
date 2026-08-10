@@ -1,0 +1,68 @@
+{
+  "id": "enemy.quaternius.fish-high-detail.boss",
+  "label": "Fish Boss",
+  "type": "monster",
+  "tier": "boss",
+  "sizeClass": "large",
+  "tierScale": 5,
+  "presentationProfileId": "enemyPresentation.quaternius.fish-high-detail.hero",
+  "animationProfileId": "enemyAnimation.quaternius.fish-high-detail.hero",
+  "stats": {
+    "hp": 210,
+    "speed": 11.4,
+    "threat": 45
+  },
+  "rewardClass": "boss",
+  "levelScaling": {
+    "health": true,
+    "damage": false
+  },
+  "attack": {
+    "type": "mixed",
+    "selection": {
+      "mode": "orderedCycle"
+    },
+    "patterns": [
+      {
+        "id": "bite",
+        "type": "melee",
+        "damage": 30,
+        "rate": 0.9,
+        "range": 4
+      },
+      {
+        "id": "bubble",
+        "type": "ranged",
+        "damage": 18,
+        "rate": 0.5,
+        "range": 38,
+        "projectileId": "projectile.enemyBoneShot",
+        "visualColor": "#F5E6C8",
+        "telegraphTime": 0.9
+      }
+    ]
+  },
+  "behaviors": [
+    {
+      "id": "movement.trackTank",
+      "parameters": {}
+    },
+    {
+      "id": "movement.densitySteering",
+      "parameters": {}
+    },
+    {
+      "id": "attack.mixedCue",
+      "parameters": {}
+    },
+    {
+      "id": "movement.integrate",
+      "parameters": {}
+    }
+  ],
+  "spawnTags": [
+    "boss",
+    "mixed",
+    "large"
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "id": "enemy.quaternius.fish-high-detail",
+  "label": "Fish Elite",
+  "type": "monster",
+  "tier": "elite",
+  "sizeClass": "medium",
+  "tierScale": 3,
+  "presentationProfileId": "enemyPresentation.quaternius.fish-high-detail.hero",
+  "animationProfileId": "enemyAnimation.quaternius.fish-high-detail.hero",
+  "stats": {
+    "hp": 55,
+    "speed": 7.6,
+    "threat": 8
+  },
+  "rewardClass": "elite",
+  "levelScaling": {
+    "health": true,
+    "damage": true
+  },
+  "attack": {
+    "type": "mixed",
+    "selection": {
+      "mode": "orderedCycle"
+    },
+    "patterns": [
+      {
+        "id": "bite",
+        "type": "melee",
+        "damage": 6,
+        "rate": 2,
+        "range": 2.5
+      },
+      {
+        "id": "bubble",
+        "type": "ranged",
+        "damage": 12,
+        "rate": 1,
+        "range": 38,
+        "projectileId": "projectile.enemyBoneShot",
+        "visualColor": "#F5E6C8",
+        "telegraphTime": 0.9
+      }
+    ]
+  },
+  "behaviors": [
+    {
+      "id": "movement.trackTank",
+      "parameters": {}
+    },
+    {
+      "id": "movement.densitySteering",
+      "parameters": {}
+    },
+    {
+      "id": "attack.mixedCue",
+      "parameters": {}
+    },
+    {
+      "id": "movement.integrate",
+      "parameters": {}
+    }
+  ],
+  "spawnTags": [
+    "elite",
+    "mixed",
+    "medium"
+  ]
+}

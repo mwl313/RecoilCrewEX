@@ -1,0 +1,40 @@
+.enemy-world-ui {
+  position: fixed;
+  z-index: 16;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.tank-damage-feedback {
+  position: fixed;
+  z-index: 15;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  --damage-color: rgba(255,35,28,.82);
+}
+.tank-damage-feedback[data-tier='light'] { --damage-opacity: .38; }
+.tank-damage-feedback[data-tier='medium'] { --damage-opacity: .58; }
+.tank-damage-feedback[data-tier='heavy'] { --damage-opacity: .78; }
+.tank-damage-feedback[data-tier='boss'] { --damage-opacity: .9; --damage-color: rgba(255,18,48,.9); }
+.tank-damage-feedback[data-side='left'] { background: linear-gradient(90deg,var(--damage-color),transparent 44%); }
+.tank-damage-feedback[data-side='right'] { background: linear-gradient(270deg,var(--damage-color),transparent 44%); }
+.tank-damage-feedback[data-side='center'] { background: radial-gradient(ellipse at center,transparent 34%,var(--damage-color) 100%); }
+.tank-damage-feedback--active { animation: tank-damage-edge 340ms ease-out both; }
+.tank-damage-feedback--reduced.tank-damage-feedback--active { animation-duration: 180ms; }
+.tank-damage-punch { animation: tank-damage-hud-punch 180ms cubic-bezier(.18,.82,.2,1) both; }
+
+@keyframes tank-damage-edge {
+  0% { opacity: var(--damage-opacity); filter: saturate(1.55) contrast(1.14); }
+  100% { opacity: 0; filter: none; }
+}
+@keyframes tank-damage-hud-punch {
+  0% { transform: scale(1.12); filter: brightness(1.65) saturate(1.25); }
+  100% { transform: none; filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enemy-world-ui { transition: none; }
+  .tank-damage-punch { animation-duration: 100ms; }
+}

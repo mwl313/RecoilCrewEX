@@ -1,0 +1,12 @@
+{
+  "id": "xpPickup.default",
+  "label": "Default XP Shard Pickup",
+  "life": 30,
+  "magnet": {
+    "baseRadius": 10,
+    "minimumPullSpeed": 20,
+    "maximumPullSpeed": 90,
+    "accelerationExponent": 1.5,
+    "collectRadius": 1.15
+  }
+}

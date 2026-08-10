@@ -1,0 +1,14 @@
+{
+  "id": "pack.production.farmingCluster",
+  "label": "Production Farming Cluster",
+  "tags": ["farming"],
+  "entries": [
+    { "slotId": "selected.phase.closeFodder", "count": 6, "formationRole": "wanderer" }
+  ],
+  "threatCost": 6,
+  "entityCost": 6,
+  "formation": "cluster",
+  "spacing": 2.2,
+  "radius": 8,
+  "cooldownSeconds": 1.25
+}

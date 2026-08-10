@@ -1,0 +1,68 @@
+{
+  "id": "enemy.quaternius.demon-high-detail.elite",
+  "label": "Demon Elite",
+  "type": "monster",
+  "tier": "elite",
+  "sizeClass": "medium",
+  "tierScale": 3,
+  "presentationProfileId": "enemyPresentation.quaternius.demon-high-detail.hero",
+  "animationProfileId": "enemyAnimation.quaternius.demon-high-detail.hero",
+  "stats": {
+    "hp": 65,
+    "speed": 6.4,
+    "threat": 8
+  },
+  "rewardClass": "elite",
+  "levelScaling": {
+    "health": true,
+    "damage": true
+  },
+  "attack": {
+    "type": "mixed",
+    "selection": {
+      "mode": "orderedCycle"
+    },
+    "patterns": [
+      {
+        "id": "punch",
+        "type": "melee",
+        "damage": 5.7894736842105265,
+        "rate": 1.9,
+        "range": 2.5
+      },
+      {
+        "id": "fireball",
+        "type": "ranged",
+        "damage": 11,
+        "rate": 1,
+        "range": 40,
+        "projectileId": "projectile.enemyFireball",
+        "visualColor": "#FF3B30",
+        "telegraphTime": 1
+      }
+    ]
+  },
+  "behaviors": [
+    {
+      "id": "movement.trackTank",
+      "parameters": {}
+    },
+    {
+      "id": "movement.densitySteering",
+      "parameters": {}
+    },
+    {
+      "id": "attack.mixedCue",
+      "parameters": {}
+    },
+    {
+      "id": "movement.integrate",
+      "parameters": {}
+    }
+  ],
+  "spawnTags": [
+    "elite",
+    "mixed",
+    "medium"
+  ]
+}

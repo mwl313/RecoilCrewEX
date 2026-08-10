@@ -1,0 +1,11 @@
+{
+  "id": "relic.ground_pound",
+  "label": "GROUND POUND",
+  "rarity": "rare",
+  "role": "driver",
+  "iconId": "relic.groundPound",
+  "description": "Land after a meaningful fall to create a shockwave. Greater falls deal more damage and increase its radius.",
+  "tags": ["onLand", "area"],
+  "stackPolicy": "addFlat",
+  "effects": [{ "templateId": "relicEffect.groundPound" }]
+}

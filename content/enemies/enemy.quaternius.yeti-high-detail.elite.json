@@ -1,0 +1,68 @@
+{
+  "id": "enemy.quaternius.yeti-high-detail.elite",
+  "label": "Yeti Elite",
+  "type": "monster",
+  "tier": "elite",
+  "sizeClass": "medium",
+  "tierScale": 3,
+  "presentationProfileId": "enemyPresentation.quaternius.yeti-high-detail.hero",
+  "animationProfileId": "enemyAnimation.quaternius.yeti-high-detail.hero",
+  "stats": {
+    "hp": 75,
+    "speed": 5.2,
+    "threat": 8
+  },
+  "rewardClass": "elite",
+  "levelScaling": {
+    "health": true,
+    "damage": true
+  },
+  "attack": {
+    "type": "mixed",
+    "selection": {
+      "mode": "orderedCycle"
+    },
+    "patterns": [
+      {
+        "id": "heavyStrike",
+        "type": "melee",
+        "damage": 10,
+        "rate": 0.75,
+        "range": 2.5
+      },
+      {
+        "id": "iceBolt",
+        "type": "ranged",
+        "damage": 15,
+        "rate": 0.5,
+        "range": 38,
+        "projectileId": "projectile.enemyIceBolt",
+        "visualColor": "#C4F1FF",
+        "telegraphTime": 1
+      }
+    ]
+  },
+  "behaviors": [
+    {
+      "id": "movement.trackTank",
+      "parameters": {}
+    },
+    {
+      "id": "movement.densitySteering",
+      "parameters": {}
+    },
+    {
+      "id": "attack.mixedCue",
+      "parameters": {}
+    },
+    {
+      "id": "movement.integrate",
+      "parameters": {}
+    }
+  ],
+  "spawnTags": [
+    "elite",
+    "mixed",
+    "medium"
+  ]
+}
