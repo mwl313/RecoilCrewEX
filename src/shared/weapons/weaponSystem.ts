@@ -1,6 +1,7 @@
 import { angleDiff, clamp, lerp, wrapAngle } from '../math';
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { GunnerInput } from '../types';
+import type { TankEntityState } from '../fleet/state';
 import { createBuiltinWeaponBehaviors } from './weaponBehaviors';
 import { weaponStat } from './weaponDefinition';
 import type { LoadoutRuntime } from './loadoutRuntime';
@@ -24,6 +25,8 @@ export class WeaponSystem {
   constructor(
     private readonly ctx: SystemContext,
     readonly loadout: LoadoutRuntime,
+    /** Per-tank entity this weapon system belongs to (M03+). */
+    private readonly entity: TankEntityState,
   ) {
     this.behaviors = createBuiltinWeaponBehaviors();
   }
@@ -36,7 +39,7 @@ export class WeaponSystem {
     this.secondaryPressed = false;
     this.secondaryReleased = false;
     this.secondaryHeld = false;
-    const tur = this.ctx.state.turret;
+    const tur = this.entity.turret;
     tur.cannonHeld = false;
     tur.cannonHoldT = 0;
     tur.cannonChargeRatio = 0;
@@ -52,9 +55,8 @@ export class WeaponSystem {
   }
 
   update(dt: number, input: GunnerInput): void {
-    const s = this.ctx.state;
-    const t = s.tank;
-    const tur = s.turret;
+    const t = this.entity.body;
+    const tur = this.entity.turret;
     const w = this.ctx.rules.config.weapons;
     if (t.deadT > 0) {
       // Death cancels any active charge hold without firing.
@@ -99,9 +101,8 @@ export class WeaponSystem {
   }
 
   private updatePrimary(dt: number, held: boolean): void {
-    const s = this.ctx.state;
-    const t = s.tank;
-    const tur = s.turret;
+    const t = this.entity.body;
+    const tur = this.entity.turret;
     const slot = this.loadout.primary;
     if (this.mgStart) {
       held = true;
@@ -125,7 +126,7 @@ export class WeaponSystem {
   }
 
   private updateSecondary(dt: number, held: boolean): void {
-    const tur = this.ctx.state.turret;
+    const tur = this.entity.turret;
     const slot = this.loadout.secondary;
     const charged = this.ctx.capabilities.has('cannon.charge');
     // A hold may only begin on the frame the secondary button transitions
@@ -199,7 +200,7 @@ export class WeaponSystem {
 
   /** Fire the secondary cannon once with an immutable charge ratio. */
   private fireSecondary(chargeRatio: number): void {
-    const tur = this.ctx.state.turret;
+    const tur = this.entity.turret;
     const slot = this.loadout.secondary;
     if (tur.cannonCooldown > 0) return;
     this.ctx.progression?.notifyCannonFired();
@@ -219,7 +220,7 @@ export class WeaponSystem {
   }
 
   private refreshChargeRatio(): void {
-    const tur = this.ctx.state.turret;
+    const tur = this.entity.turret;
     const def = this.loadout.secondary.definition;
     const charge = def.charge;
     const tapMax = charge?.tapMaxSeconds ?? 0.16;

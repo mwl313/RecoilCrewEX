@@ -19,13 +19,12 @@ import { resolveSelectedSlots } from '../monsters/monsterStage';
 import { resolveHordeDirector, type ResolvedHordeDirector } from '../horde/hordeDirector';
 import { normalizedEnemyClass } from '../enemies/enemyClassification';
 import { isMonster } from '../enemies/monsterCompat';
-import { LoadoutRuntime } from '../weapons/loadoutRuntime';
-import { WeaponSystem } from '../weapons/weaponSystem';
 import type { GunnerActionType } from '../net/protocol';
 import { createNetcodeOpState, recordOp } from './opLog';
 import type { TankImpulseWire } from '../effects/tankImpulseSystem';
+import type { LoadoutRuntime } from '../weapons/loadoutRuntime';
+import type { WeaponSystem } from '../weapons/weaponSystem';
 import type { StageEvent } from '../stage/stageTypes';
-import { AuthoritativeFallTracker, classifyLandingTier } from './landingMetrics';
 import type {
   BarrelState,
   DriverInput,
@@ -57,6 +56,7 @@ import {
 } from '../fleet/ownership';
 import type { FleetMatchState } from '../fleet/state';
 import { createRewardGuardState, createTankRelicState } from '../fleet/state';
+import { FleetSystem } from '../fleet/fleetSystem';
 
 function makeBarrels(world: ArenaWorld): BarrelState[] {
   return world.barrels.map((b) => ({ id: b.id, x: b.x, z: b.z, exploded: false, fuseT: 0, flash: 0, hp: 0 }));
@@ -218,13 +218,12 @@ export class MatchRuntime {
   readonly systems: SystemContext;
   readonly mode: DemoScoreAttackModeRuntime;
   readonly eventBus: GameplayEventBus;
-  readonly loadout: LoadoutRuntime;
-  readonly weaponSystem: WeaponSystem;
+  /** Match-scoped fleet owner (M03): one TankRuntime per fleet entity. */
+  readonly fleetSystem: FleetSystem;
   readonly world: ArenaWorld;
   /** Unified netcode op/ack state (driver seq, gunner seq, impulses). */
   readonly opState = createNetcodeOpState();
   private readonly impulseEvents: TankImpulseWire[] = [];
-  private readonly fallTracker: AuthoritativeFallTracker;
   private readonly productionMonster: boolean;
   private readonly activeBossEnemyId: string | undefined;
   /** Authoritative simulation tick (increments per step). */
@@ -240,17 +239,19 @@ export class MatchRuntime {
     return this.rules.matchConfig;
   }
 
-  private driverInput: DriverInput = { throttle: 0, steer: 0, dashPressed: false, jumpPressed: false };
-  /** Pending one-shot action edges from the newest sequenced Driver frame. */
-  private driverEdgesPending: { dash: boolean; jump: boolean } = { dash: false, jump: false };
-  private driverEdgesConsumed = true;
-  private gunnerInput: GunnerInput = { aimYaw: Math.PI / 2, aimPitch: 0.05, primary: false, secondary: false };
-  private gunnerEdgeLatches: { mgStart: boolean; mgStop: boolean; secondaryPressed: boolean; secondaryReleased: boolean } = {
-    mgStart: false,
-    mgStop: false,
-    secondaryPressed: false,
-    secondaryReleased: false,
-  };
+  /**
+   * TODO(EX-M03): temporary per-tank projections. The fleet system owns the
+   * real per-tank loadout/weapon runtime; these accessors keep legacy callers
+   * and tests working until they migrate to `fleetSystem.getTank(...)`.
+   */
+  get loadout(): LoadoutRuntime {
+    return this.fleetSystem.primary().loadout;
+  }
+
+  get weaponSystem(): WeaponSystem {
+    return this.fleetSystem.primary().weaponSystem;
+  }
+
   constructor(
     matchId: string,
     modifier: ModifierId = 'none',
@@ -283,7 +284,6 @@ export class MatchRuntime {
       this.ownership.tankId,
       this.assignments,
     );
-    this.fallTracker = new AuthoritativeFallTracker(this.state.tank.grounded, this.state.tank.y);
     this.eventBus = new GameplayEventBus();
     const monsterRun = this.resolveMonsterRun(matchId);
     const monsterSlots = monsterRun
@@ -308,8 +308,9 @@ export class MatchRuntime {
     );
     this.modeDefinition = definition ?? null;
     this.mode = new DemoScoreAttackModeRuntime(this.modeDefinition ?? this.legacyModeDefinition(), this.systems);
-    this.loadout = new LoadoutRuntime(this.rules.weapons, this.rules.loadout);
-    this.weaponSystem = new WeaponSystem(this.systems, this.loadout);
+    this.fleetSystem = new FleetSystem(this.systems, this.state.fleet.tanks, {
+      onTankDestroyed: () => this.endProductionMatch('tankDestroyed'),
+    });
     this.eventBus.subscribe('entity.killed', (payload) => this.onEntityKilled(payload as EntityKilledEvent));
     // Starter enemies come from the spawn director definition (content).
     for (const spawn of this.rules.spawnDirector.initialSpawns) {
@@ -409,23 +410,7 @@ export class MatchRuntime {
   ) {
     if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') return;
     if (owner?.playerId !== undefined) this.ownership.driverPlayerId = owner.playerId;
-    if (seq !== undefined && seq > this.opState.lastDriverInputSeq) {
-      this.opState.lastDriverInputSeq = seq;
-      recordOp(this.opState, 'd', seq);
-    }
-    this.driverInput = input;
-    if (!this.driverEdgesConsumed) {
-      // A new sequenced frame arrived before the previous frame's edges were
-      // stepped. Preserve the unconsumed edges so a quick press is never
-      // dropped between network frames.
-      this.driverEdgesPending = {
-        dash: this.driverEdgesPending.dash || input.dashPressed,
-        jump: this.driverEdgesPending.jump || input.jumpPressed,
-      };
-    } else {
-      this.driverEdgesPending = { dash: input.dashPressed, jump: input.jumpPressed };
-      this.driverEdgesConsumed = false;
-    }
+    this.fleetSystem.primary().setDriverInput(input, seq);
   }
 
   setGunnerInput(
@@ -435,10 +420,7 @@ export class MatchRuntime {
   ) {
     if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') return;
     if (owner?.playerId !== undefined) this.ownership.gunnerPlayerId = owner.playerId;
-    if (seq !== undefined && seq > this.opState.lastGunnerInputSeq) {
-      this.opState.lastGunnerInputSeq = seq;
-    }
-    this.gunnerInput = input;
+    this.fleetSystem.primary().setGunnerInput(input, seq);
   }
 
   /**
@@ -455,54 +437,15 @@ export class MatchRuntime {
       return { accepted: false, reason: 'paused' };
     }
     if (owner?.playerId !== undefined) this.ownership.gunnerPlayerId = owner.playerId;
-    const t = this.state.tank;
-    const tur = this.state.turret;
-    if (t.deadT > 0) return { accepted: false, reason: 'dead' };
-    // Click-time aim: apply the action's own aim before processing so a
-    // cannon press/release never fires along a stale periodic aim frame.
-    const aimYaw = aim?.aimYaw;
-    const aimPitch = aim?.aimPitch;
-    if (
-      typeof aimYaw === 'number' &&
-      typeof aimPitch === 'number' &&
-      Number.isFinite(aimYaw) &&
-      Number.isFinite(aimPitch)
-    ) {
-      const limits = this.rules.loadout.turret;
-      this.gunnerInput.aimYaw = wrapAngle(aimYaw);
-      this.gunnerInput.aimPitch = clamp(aimPitch, limits.minPitch, limits.maxPitch);
-    }
-    switch (action) {
-      case 'secondaryPressed':
-        if (tur.cannonCooldown > 0) return { accepted: false, reason: 'cooldown' };
-        this.gunnerInput.secondary = true;
-        this.gunnerEdgeLatches.secondaryPressed = true;
-        this.systems.pendingActionSeq = seq;
-        return { accepted: true };
-      case 'mgStart':
-        this.gunnerInput.primary = true;
-        this.gunnerEdgeLatches.mgStart = true;
-        this.systems.pendingActionSeq = seq;
-        return { accepted: true };
-      case 'mgStop':
-        this.gunnerInput.primary = false;
-        this.gunnerEdgeLatches.mgStop = true;
-        return { accepted: true };
-      case 'secondaryReleased':
-        if (!tur.cannonHeld) return { accepted: false, reason: 'not_held' };
-        this.gunnerInput.secondary = false;
-        this.gunnerEdgeLatches.secondaryReleased = true;
-        this.systems.pendingActionSeq = seq;
-        return { accepted: true };
-    }
+    return this.fleetSystem.primary().applyGunnerAction(action, seq, aim);
   }
 
   getDriverInput(): DriverInput {
-    return { ...this.driverInput };
+    return this.fleetSystem.primary().getDriverInput();
   }
 
   getGunnerInput(): GunnerInput {
-    return { ...this.gunnerInput };
+    return this.fleetSystem.primary().getGunnerInput();
   }
 
   /** Stable tank entity id of this match's tank (0 until the fleet grows). */
@@ -529,27 +472,20 @@ export class MatchRuntime {
   }
 
   clearInputs() {
-    this.clearDriverInput();
-    this.gunnerInput = { aimYaw: this.gunnerInput.aimYaw, aimPitch: this.gunnerInput.aimPitch, primary: false, secondary: false };
-    this.weaponSystem.clearActions();
+    this.fleetSystem.primary().clearInputs();
   }
 
   clearDriverInput() {
-    this.driverInput = { throttle: 0, steer: 0, dashPressed: false, jumpPressed: false };
-    this.driverEdgesPending = { dash: false, jump: false };
-    this.driverEdgesConsumed = true;
+    this.fleetSystem.primary().clearDriverInput();
   }
 
   clearGunnerInput() {
-    this.gunnerInput = { aimYaw: this.gunnerInput.aimYaw, aimPitch: this.gunnerInput.aimPitch, primary: false, secondary: false };
-    this.gunnerEdgeLatches = { mgStart: false, mgStop: false, secondaryPressed: false, secondaryReleased: false };
-    this.weaponSystem.clearActions();
+    this.fleetSystem.primary().clearGunnerInput();
   }
 
   /** Authority initialization/teleport seam: synchronize without fabricating a landing. */
   resetFallTrackingFromAuthority(): void {
-    const tank = this.state.tank;
-    this.fallTracker.reset(tank.grounded, tank.y);
+    this.fleetSystem.primary().resetFallTrackingFromAuthority();
   }
 
   step(dtRaw: number) {
@@ -578,10 +514,7 @@ export class MatchRuntime {
       this.results = this.results ?? this.mode.computeResults();
     }
     this.systems.statusEffects.update(dt);
-    this.weaponSystem.applyEdges(this.gunnerEdgeLatches);
-    this.gunnerEdgeLatches = { mgStart: false, mgStop: false, secondaryPressed: false, secondaryReleased: false };
-    this.stepTank(dt);
-    this.weaponSystem.update(dt, this.gunnerInput);
+    this.fleetSystem.step(dt);
     this.systems.enemies.update(dt);
     this.systems.contact.update();
     if (this.stageEnforced && this.systems.flowField) {
@@ -606,143 +539,6 @@ export class MatchRuntime {
     }
     // Deliver queued gameplay events (progression triggers, wave events).
     this.eventBus.drain();
-  }
-
-  // ---------------------------------------------------------------- tank
-  private stepTank(dt: number) {
-    const s = this.state;
-    const t = s.tank;
-    const tankCfg = this.cfg.tank;
-    // Consume the sequenced frame's action edges exactly once. If the tank
-    // is dead the edges are discarded with the frame (a dead tank cannot
-    // jump or dash at the respawn moment).
-    const edges = this.driverEdgesConsumed
-      ? { dash: false, jump: false }
-      : this.driverEdgesPending;
-    this.driverEdgesConsumed = true;
-    if (t.deadT > 0) {
-      t.deadT -= dt;
-      if (t.deadT <= 0) {
-        if (this.productionMonster) {
-          this.endProductionMatch('tankDestroyed');
-          return;
-        }
-        this.respawn();
-      }
-      return;
-    }
-    if (t.shieldedT > 0) t.shieldedT -= dt;
-    const speed = Math.hypot(t.vx, t.vz);
-    const previousY = t.y;
-    const preLandingVy = t.vy;
-    const hits = stepTankKinematics(
-      t as unknown as TankKinematicState,
-      {
-        throttle: this.driverInput.throttle,
-        steer: this.driverInput.steer,
-        dashPressed: edges.dash,
-        jumpPressed: edges.jump,
-      },
-      this.cfg,
-      this.mcfg,
-      dt,
-      {
-      onRampLaunch: () => this.push('assist', t.x, t.y, t.z, { label: 'LAUNCHED' }),
-        onJump: () => this.push('jump', t.x, t.y, t.z, {
-          playerId: this.ownership.driverPlayerId ?? undefined,
-        }),
-        onDash: () => {
-          this.push('dash', t.x, t.y, t.z, {
-            yaw: t.yaw,
-            playerId: this.ownership.driverPlayerId ?? undefined,
-          });
-          this.systems.progression.notifyDash();
-        },
-      },
-      this.world,
-      { dashModel: this.rules.packId === 'legacy' ? 'legacyImpulse' : 'stateful' },
-    );
-    this.systems.progression.notifyAirborneTick(dt, t.grounded);
-    const landing = this.fallTracker.update({
-      grounded: t.grounded,
-      previousY,
-      y: t.y,
-      preLandingVy,
-    });
-    if (landing) {
-      const groundPound = this.systems.progression.notifyLanded({
-        ...landing,
-        x: t.x,
-        y: t.y,
-        z: t.z,
-      });
-      if (this.rules.packId !== 'legacy') {
-        this.push('tankLanding', t.x, t.y, t.z, {
-          value: landing.impactSpeed,
-          impactSpeed: landing.impactSpeed,
-          fallDistance: landing.fallDistance,
-          kind: classifyLandingTier(landing.fallDistance),
-          groundPound,
-        });
-      }
-    }
-    // Hard obstacle crash damage (crusher/factory/wall) at speed.
-    if (speed > 10 && hits.length > 0) {
-      const hardHit = hits.some((hit) => {
-        const ob = hit.obstacleId ? this.world.obstacles.find((o) => o.id === hit.obstacleId) : undefined;
-        return !!ob && (ob.type === 'crusher' || ob.type === 'factory' || ob.type === 'wall');
-      });
-      if (hardHit) {
-        this.damageTank(4, 'crash');
-        this.push('crash', t.x, t.y, t.z, this.rules.packId === 'legacy' ? { value: 4 } : { value: 4, kind: 'wall' });
-      }
-    }
-  }
-
-  private respawn() {
-    const t = this.state.tank;
-    const spawn = this.world.nearestSpawn(t.x, t.z);
-    t.x = spawn.x;
-    t.y = this.world.groundHeightAt(spawn.x, spawn.z);
-    t.z = spawn.z;
-    t.vx = 0;
-    t.vy = 0;
-    t.vz = 0;
-    t.yawVel = 0;
-    t.roll = 0;
-    t.dashCooldown = 0;
-    t.dashPresentationT = 0;
-    t.dashDamageT = 0;
-    t.dashState = 'inactive';
-    t.dashStateT = 0;
-    t.dashDirectionX = 0;
-    t.dashDirectionZ = 1;
-    t.dashPeakSpeed = 0;
-    t.dashSpeed = 0;
-    t.dashSteeringMultiplier = 1;
-    t.landingGripT = 0;
-    t.airJumpsRemaining = Math.max(0, Math.floor(this.cfg.tank.extraJumps));
-    t.airJumpCapacity = t.airJumpsRemaining;
-    t.airDashReuseRemaining = Math.max(0, Math.min(1, Math.floor(this.cfg.tank.airDashCharges)));
-    t.airDashReuseCapacity = t.airDashReuseRemaining;
-    t.grounded = true;
-    t.deadT = 0;
-    t.shieldedT = this.cfg.tank.shieldTime;
-    t.integrity = this.cfg.tank.maxIntegrity;
-    this.resetFallTrackingFromAuthority();
-    // Face nearest threat.
-    let best: EnemyState | null = null;
-    let bestD = Infinity;
-    for (const e of this.state.enemies) {
-      if (!e.alive) continue;
-      const d = dist2(t.x, t.z, e.x, e.z);
-      if (d < bestD) {
-        bestD = d;
-        best = e;
-      }
-    }
-    if (best) t.yaw = Math.atan2(best.x - t.x, best.z - t.z);
-    this.push('respawn', t.x, t.y, t.z);
   }
 
   /** Wall-clock selection timeout (server room + Single Player authority). */

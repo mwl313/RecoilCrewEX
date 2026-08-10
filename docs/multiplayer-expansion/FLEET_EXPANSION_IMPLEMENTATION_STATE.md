@@ -14,9 +14,9 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M02 — Fleet state model (COMPLETE, commit pending)
+- **Current milestone:** M03 — Per-tank runtime and rules (COMPLETE, commit pending)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (see report for ending SHA)
+- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (see report for ending SHA)
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -27,7 +27,8 @@ the authoritative engineering methodology is
 | M00 Baseline and documentation | COMPLETE (`484b0ec`) | no gameplay change; baseline tests recorded; docs authority unambiguous |
 | M01 IDs and generic ownership | COMPLETE (`d6121b3`) | classic one-tank Multiplayer and Single Player unchanged |
 | M02 Fleet state with one tank | COMPLETE (commit pending) | one-tank behavior identical through fleet collections |
-| M03 Per-tank runtime and rules | NOT STARTED | all singleton simulation behavior expressed through tank collection |
+| M02 Fleet state with one tank | COMPLETE (`b48aa9b`) | one-tank behavior identical through fleet collections |
+| M03 Per-tank runtime and rules | COMPLETE (commit pending) | all singleton simulation behavior expressed through tank collection |
 | M04 Two online Solo tanks vertical slice | NOT STARTED | two players complete a match in two solo tanks |
 | M05 Generic 1–4 player fleet lobby | NOT STARTED | valid solo-tank layouts launch |
 | M06 Multiple Split-control tanks | NOT STARTED | all valid 1–4 player compositions launch and control correctly |
@@ -139,6 +140,11 @@ implementation report.
   collection. Each snapshot currently duplicates the tank/turret block
   (~1.1 KB measured with one tank); the duplication disappears when the
   compat projections are removed.
+- M03: `MatchRuntime.loadout`/`weaponSystem` are documented temporary
+  projections of `fleetSystem.primary().loadout`/`.weaponSystem`
+  (`TODO(EX-M03)`); removal milestone M04 when callers migrate to the fleet
+  system. `state.tank`/`state.turret` remain compat projections of
+  `fleet.tanks[0].body`/`.turret`.
 
 ## Protocol and migration status
 
@@ -173,6 +179,11 @@ implementation report.
   Relic/guard entity fields are shape-complete placeholders until M08/M09
   own their behavior; the relic block is truthfully projected from
   `teamProgression` at match creation.
+- M03 introduced `FleetSystem` + `TankRuntime` (`src/shared/fleet/fleetSystem.ts`,
+  `tankRuntime.ts`, `tankRules.ts`). Every tank owns body/turret state, input
+  streams, edge latches, loadout, weapon system, fall tracking, respawn, and
+  a per-tank `TankRulesRuntime`. MatchRuntime delegates all tank simulation
+  to the fleet system; shared systems remain match-level.
 
 ## Tests run and latest results
 
@@ -192,6 +203,11 @@ implementation report.
   reconnect spec; the MG responsiveness timing assertion flaked once under
   load (2946ms vs 2000ms headless budget) and passed in isolation at 74ms
   with the functional firing assertion green.
+- M03: `npm test` — 202/206 files pass; 1574/1582 tests pass (same 8
+  pre-existing failures; no new failures).
+- M03: `npm run build` — PASS.
+- M03: netcode browser gate — 4/4 PASS excluding the proven pre-existing
+  reconnect spec.
 
 ## Browser/manual qualification performed
 
@@ -206,10 +222,10 @@ implementation report.
 
 ## Next exact task
 
-M03 — Per-tank runtime and rules:
-create `FleetSystem`/`TankRuntime` with per-tank body/turret/rules/loadout/
-weapon/input ownership and migrate simulation reads off the singular
-`state.tank`/`state.turret`, while still running one tank.
+M04 — Two online Solo tanks vertical slice:
+add a second authoritative tank entity with solo network input, remote allied
+tank rendering, multi-tank targeting, allied collision, per-client horde
+relevance, and fleet defeat using a development preset.
 
 ## Authoritative files
 
