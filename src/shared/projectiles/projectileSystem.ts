@@ -1,6 +1,7 @@
 import { dist, dist2, pointInBox } from '../math';
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { ShellCombatPayload, ShellState } from '../types';
+import type { PlayerId, TankId } from '../fleet/ownership';
 import { createBuiltinProjectileBehaviors } from './projectileBehaviors';
 import { ProjectileBehaviorRegistry } from './projectileBehaviorRegistry';
 import { projectileWithinVerticalBody } from '../enemies/enemyCollisionGeometry';
@@ -46,6 +47,10 @@ export class ProjectileSystem {
       sourceSizeClass?: ShellState['sourceSizeClass'];
       sourcePresentationProfileId?: string;
       sourceAttackSequence?: number;
+      /** Fleet identity: tank that fired this shell (captured at fire time). */
+      ownerTankId?: TankId;
+      /** Fleet identity: player credited with this shell (captured at fire time). */
+      ownerPlayerId?: PlayerId;
     },
   ): ShellState {
     const s = this.ctx.state;
@@ -58,6 +63,8 @@ export class ProjectileSystem {
       sourceSizeClass: payload?.sourceSizeClass,
       sourcePresentationProfileId: payload?.sourcePresentationProfileId,
       sourceAttackSequence: payload?.sourceAttackSequence,
+      ownerTankId: payload?.ownerTankId,
+      ownerPlayerId: payload?.ownerPlayerId,
       weaponId,
       x,
       y,

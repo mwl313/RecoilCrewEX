@@ -13,6 +13,7 @@ import type {
   Role,
   SimEvent,
 } from '../types';
+import type { PlayerAssignment, PlayerId, TankId } from '../fleet/ownership';
 import { MatchRuntime } from './matchRuntime';
 
 export { MatchRuntime } from './matchRuntime';
@@ -33,12 +34,13 @@ export class Match {
     pack?: ContentPack,
     world?: ArenaWorld,
     modeId?: string,
+    assignments?: PlayerAssignment[],
   ) {
     this.runtime = pack
       ? world
-        ? MatchRuntime.fromContentPackWithWorld(pack, matchId, world, modifier, modeId)
-        : MatchRuntime.fromContentPack(pack, matchId, modifier, modeId)
-      : new MatchRuntime(matchId, modifier, undefined, undefined, world);
+        ? MatchRuntime.fromContentPackWithWorld(pack, matchId, world, modifier, modeId, assignments)
+        : MatchRuntime.fromContentPack(pack, matchId, modifier, modeId, assignments)
+      : new MatchRuntime(matchId, modifier, undefined, undefined, world, undefined, assignments);
   }
 
   get state(): MatchState {
@@ -69,16 +71,41 @@ export class Match {
     return this.runtime.takeEvents();
   }
 
-  setDriverInput(input: DriverInput, seq?: number): void {
-    this.runtime.setDriverInput(input, seq);
+  setDriverInput(
+    input: DriverInput,
+    seq?: number,
+    owner?: { playerId?: PlayerId },
+  ): void {
+    this.runtime.setDriverInput(input, seq, owner);
   }
 
-  setGunnerInput(input: GunnerInput, seq?: number): void {
-    this.runtime.setGunnerInput(input, seq);
+  setGunnerInput(
+    input: GunnerInput,
+    seq?: number,
+    owner?: { playerId?: PlayerId },
+  ): void {
+    this.runtime.setGunnerInput(input, seq, owner);
   }
 
-  applyGunnerAction(action: Parameters<typeof this.runtime.applyGunnerAction>[0], seq?: number, aim?: { aimYaw?: number; aimPitch?: number }): { accepted: boolean; reason?: string } {
-    return this.runtime.applyGunnerAction(action, seq, aim);
+  applyGunnerAction(
+    action: Parameters<typeof this.runtime.applyGunnerAction>[0],
+    seq?: number,
+    aim?: { aimYaw?: number; aimPitch?: number },
+    owner?: { playerId?: PlayerId },
+  ): { accepted: boolean; reason?: string } {
+    return this.runtime.applyGunnerAction(action, seq, aim, owner);
+  }
+
+  getTankId(): TankId {
+    return this.runtime.getTankId();
+  }
+
+  getAssignments(): PlayerAssignment[] {
+    return this.runtime.getAssignments();
+  }
+
+  assignmentForPlayer(playerId: PlayerId): PlayerAssignment | null {
+    return this.runtime.assignmentForPlayer(playerId);
   }
 
   takeImpulseEvents() {

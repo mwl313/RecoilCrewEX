@@ -29,6 +29,8 @@ import {
 import { createStaticArenaWorld, type ArenaWorld } from '../shared/sim/arenaWorld';
 import type { MatchState, Role, SimEvent } from '../shared/types';
 import type { MovementRulesBlock } from '../shared/stats/rulesRevision';
+import type { TankId } from '../shared/fleet/ownership';
+import { FLEET_DEFAULT_TANK_ID } from '../shared/fleet/ownership';
 import { HordeReplicationClient } from '../shared/net/horde/hordeReplication';
 import type { HordeSnapshotBlock } from '../shared/net/horde/hordeProtocol';
 import type { HordeStageView, RunConfigMessage, SequenceBaseline } from '../shared/net/protocol';
@@ -88,6 +90,7 @@ hud.onPhaseAnnouncement = (impact) => {
 let role: Role = 'driver';
 let sessionId = '';
 let roomCode = '';
+let localTankId: TankId = FLEET_DEFAULT_TANK_ID;
 let inGame = false;
 let sessionKind: GameSessionKind = 'multiplayer';
 // Application state ownership (Refractor 02 audit P1-1): `flow` is the
@@ -324,6 +327,7 @@ net.onMessage = (msg) => {
       sessionId = msg.sessionId as string;
       roomCode = msg.code as string;
       localPlayerId = msg.playerId as string;
+      localTankId = (msg.tankId as number | undefined) ?? FLEET_DEFAULT_TANK_ID;
       lobbyState = msg.lobby as ClientLobbyState;
       lobbyChat = (msg.chat as LobbyChatMessage[]) ?? [];
       syncLobbySoundtrack(lobbyState);
@@ -336,6 +340,7 @@ net.onMessage = (msg) => {
       role = msg.role as Role;
       sessionId = msg.sessionId as string;
       roomCode = msg.code as string;
+      localTankId = (msg.tankId as number | undefined) ?? FLEET_DEFAULT_TANK_ID;
       latestSequenceBaseline = sanitizeSequenceBaseline(msg.sequenceBaseline);
       game?.seedNetworkSequences(latestSequenceBaseline);
       const phase = msg.phase as string;
@@ -376,7 +381,7 @@ net.onMessage = (msg) => {
               ));
               lastAssetReadyMatchId = reconnectMatchId ?? '';
             }
-            await resumeOnline(msg.arena as ArenaMetadata, phase === 'results', reconnectMatchId);
+            await resumeOnline(msg.arena as ArenaMetadata, phase === 'results', reconnectMatchId, localTankId);
           })().catch(showGameStartupError);
         }
         break;
@@ -691,6 +696,7 @@ async function startOnlineWithArena(
   meta: ArenaMetadata,
   matchId?: string,
   announceInitial = true,
+  tankId: TankId = localTankId,
 ): Promise<void> {
   const session = buildSessionFromMetadata(meta);
   if ('error' in session) {
@@ -698,7 +704,7 @@ async function startOnlineWithArena(
     return;
   }
   arenaSession = session;
-  await startOnline(r, session.world, matchId, announceInitial);
+  await startOnline(r, session.world, matchId, announceInitial, tankId);
 }
 
 /** Hard protocol/content compatibility failure: never start the match. */
@@ -734,7 +740,12 @@ function sanitizeSequenceBaseline(value: unknown): SequenceBaseline {
   };
 }
 
-async function resumeOnline(meta: ArenaMetadata, results: boolean, matchId?: string): Promise<void> {
+async function resumeOnline(
+  meta: ArenaMetadata,
+  results: boolean,
+  matchId?: string,
+  tankId: TankId = localTankId,
+): Promise<void> {
   if (arenaSession && arenaSession.metadata.arenaChecksum === meta.arenaChecksum) {
     // Same active map: resume the existing game.
     if (game) {
@@ -762,7 +773,7 @@ async function resumeOnline(meta: ArenaMetadata, results: boolean, matchId?: str
   if (game) {
     game.applyArenaSession(session);
   }
-  await startOnline(role, session.world, matchId, false);
+  await startOnline(role, session.world, matchId, false, tankId);
   if (results) {
     flow = 'results';
     audio.soundtrack.enterContext('results');
@@ -776,6 +787,7 @@ async function startOnline(
   world: ArenaWorld | null,
   matchId?: string,
   announceInitial = true,
+  tankId: TankId = localTankId,
 ): Promise<void> {
   sessionKind = 'multiplayer';
   const selectedWorld = world ?? arenaSession?.world ?? createStaticArenaWorld();
@@ -790,6 +802,7 @@ async function startOnline(
   game.suppressAutoInput = TEST_MODE;
   hud.beginPhaseAnnouncementMatch(matchId ?? 'online-match', announceInitial);
   game.startOnline(r);
+  game.setTankId(tankId);
   hud.setGameScreen(true);
   hud.setTheme(r);
   inGame = true;

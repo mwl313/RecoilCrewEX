@@ -5,6 +5,7 @@
  * message carries `protocol` so a mismatched build is rejected loudly.
  */
 import type { DriverInput, GunnerInput, ModifierId, Role } from '../types';
+import type { PlayerAssignment, PlayerId, TankId } from '../fleet/ownership';
 import type { HordeSnapshotBlock } from './horde/hordeProtocol';
 import type { SelectedMonsterRun } from '../monsters/monsterRunSelection';
 
@@ -88,8 +89,13 @@ export interface RunConfigMessage extends ProtocolEnvelope {
  * without resetting authoritative operation history.
  * Protocol 21: multiplayer rematch returns the connected room to the lobby;
  * the lobby Ready flow now owns starting every subsequent round.
+ * Protocol 22 (fleet M01): input/action messages carry an optional stable
+ * tankId (validated against the sender's authoritative assignment), created/
+ * joined payloads carry the client's playerId/tankId/assignment, and every
+ * replicated shell/event carries tank ownership metadata. Old clients that
+ * omit tankId still map to the single compatibility tank.
  */
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 
 export interface ProtocolEnvelope {
   protocol: number;
@@ -162,12 +168,15 @@ export interface ReadyMessage extends ProtocolEnvelope {
 export interface DriverInputMessage extends ProtocolEnvelope {
   t: 'input';
   seq: number;
+  /** Stable tank id; optional for legacy senders, validated when present. */
+  tankId?: TankId;
   driver: DriverInput;
 }
 
 export interface GunnerInputMessage extends ProtocolEnvelope {
   t: 'input';
   seq: number;
+  tankId?: TankId;
   gunner: GunnerInput;
 }
 
@@ -181,6 +190,7 @@ export type GunnerActionType =
 export interface GunnerActionMessage extends ProtocolEnvelope {
   t: 'action';
   actionSeq: number;
+  tankId?: TankId;
   action: GunnerActionType;
   /** Click/release-time aim (chassis-local yaw, pitch). */
   aimYaw?: number;
@@ -266,6 +276,9 @@ export interface SnapshotMessage extends ProtocolEnvelope {
 export interface JoinedMessage extends ProtocolEnvelope {
   t: 'joined';
   sequenceBaseline: SequenceBaseline;
+  playerId?: PlayerId;
+  tankId?: TankId;
+  assignment?: PlayerAssignment;
   [key: string]: unknown;
 }
 

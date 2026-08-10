@@ -6,6 +6,8 @@ import { STATIC_GROUND_QUERY } from '../../shared/sim/groundQuery';
 import type { MovementRulesBlock } from '../../shared/stats/rulesRevision';
 import type { DriverInput, GunnerInput, MatchState, Role, TankState } from '../../shared/types';
 import type { TankImpulseWire } from '../../shared/effects/tankImpulseSystem';
+import type { TankId } from '../../shared/fleet/ownership';
+import { FLEET_DEFAULT_TANK_ID } from '../../shared/fleet/ownership';
 import type { GunnerActionType } from '../../shared/net/protocol';
 import type { OpEntry } from '../../shared/sim/opLog';
 import { netcodeMetrics } from '../netcode/netcodeMetrics';
@@ -44,6 +46,7 @@ export class PredictionController {
   private turretResponseMode: 'instant' | 'rateLimited' = 'instant';
   private latestMovement: MovementRulesBlock | null = null;
   private ground: GroundQuery = STATIC_GROUND_QUERY;
+  private tankId: TankId = FLEET_DEFAULT_TANK_ID;
 
   constructor(
     role: Role,
@@ -54,6 +57,11 @@ export class PredictionController {
 
   setRole(role: Role): void {
     this.role = role;
+  }
+
+  /** Authoritative tank identity for every local prediction/send record. */
+  setTankId(tankId: TankId): void {
+    this.tankId = tankId;
   }
 
   applyMovementRules(movement: MovementRulesBlock | undefined, revision: number | undefined, modifier: string): void {
@@ -214,8 +222,8 @@ export class PredictionController {
 
   sendDriver(input: DriverInput): void {
     const seq = this.nextSeq();
-    this.predictor?.pushInput(seq, input);
-    this.callbacks.send({ t: 'input', seq, driver: input });
+    this.predictor?.pushInput(seq, input, this.tankId);
+    this.callbacks.send({ t: 'input', seq, tankId: this.tankId, driver: input });
     netcodeMetrics.markInput(performance.now());
   }
 
@@ -223,7 +231,7 @@ export class PredictionController {
     const seq = this.nextSeq();
     this.pendingAimFrames.push({ seq, aimYaw: input.aimYaw, aimPitch: input.aimPitch });
     if (this.pendingAimFrames.length > 16) this.pendingAimFrames.shift();
-    this.callbacks.send({ t: 'input', seq, gunner: input });
+    this.callbacks.send({ t: 'input', seq, tankId: this.tankId, gunner: input });
     netcodeMetrics.markInput(performance.now());
   }
 
@@ -234,7 +242,7 @@ export class PredictionController {
     const aimPitch = this.desiredTurretPitch;
     this.pendingActions.set(actionSeq, { action, sentAt: performance.now(), tries: 1, aimYaw, aimPitch });
     if (this.pendingActions.size > 16) this.pendingActions.delete(this.pendingActions.keys().next().value as number);
-    this.callbacks.send({ t: 'action', actionSeq, action, aimYaw, aimPitch });
+    this.callbacks.send({ t: 'action', actionSeq, action, aimYaw, aimPitch, tankId: this.tankId });
     return actionSeq;
   }
 
@@ -251,7 +259,7 @@ export class PredictionController {
       if (now - entry.sentAt > 100 && entry.tries < 4) {
         entry.tries++;
         entry.sentAt = now;
-        this.callbacks.send({ t: 'action', actionSeq: seq, action: entry.action, aimYaw: entry.aimYaw, aimPitch: entry.aimPitch });
+        this.callbacks.send({ t: 'action', actionSeq: seq, action: entry.action, aimYaw: entry.aimYaw, aimPitch: entry.aimPitch, tankId: this.tankId });
       }
     }
   }

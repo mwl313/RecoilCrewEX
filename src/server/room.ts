@@ -5,6 +5,8 @@ import { Match } from '../shared/sim/match';
 import type { ArenaWorld } from '../shared/sim/arenaWorld';
 import type { ContentPack } from '../shared/content/contentPack';
 import type { DriverInput, GunnerInput, MatchResults, ModifierId, Role } from '../shared/types';
+import type { PlayerAssignment, PlayerId, TankId } from '../shared/fleet/ownership';
+import { FLEET_DEFAULT_TANK_ID } from '../shared/fleet/ownership';
 import { SNAPSHOT_INTERVAL, NET_TUNING } from '../shared/net/tuning';
 import { HordeReplicationTracker } from '../shared/net/horde/hordeReplication';
 import type { HordeWaveState } from '../shared/net/horde/hordeProtocol';
@@ -46,6 +48,10 @@ export interface ServerToClient {
 export interface Client {
   id: string;
   sessionId: string;
+  /** Stable player identity (authoritative; created/joined payloads). */
+  playerId: PlayerId;
+  /** Stable tank identity assigned to this player (0 while one tank). */
+  tankId: TankId;
   role: Role | null;
   room: Room | null;
   socket: SocketLike | null;
@@ -203,6 +209,19 @@ function sanitizeGunner(raw: unknown): GunnerInput | null {
   return gunner;
 }
 
+/**
+ * Resolve the stable tank id a request targets. A legacy client that omits
+ * tankId is mapped to the sender's owned tank; an explicit id must be a
+ * non-negative integer and is validated by callers against the assignment.
+ */
+function resolveRequestTankId(rawTankId: unknown, client: Client): TankId | null {
+  if (rawTankId === undefined) return client.tankId;
+  if (typeof rawTankId !== 'number' || !Number.isInteger(rawTankId) || rawTankId < 0) {
+    return null;
+  }
+  return rawTankId;
+}
+
 const GUNNER_ACTIONS: readonly GunnerActionType[] = [
   'mgStart',
   'mgStop',
@@ -271,9 +290,12 @@ export class RoomManager {
     let code = randomCode();
     let guard = 0;
     while (this.rooms.has(code) && guard++ < 50) code = randomCode();
+    const playerId = randomId();
     const client: Client = {
       id: randomId(),
       sessionId: randomId(),
+      playerId,
+      tankId: FLEET_DEFAULT_TANK_ID,
       role: 'driver',
       room: null,
       socket,
@@ -284,7 +306,6 @@ export class RoomManager {
       disconnectedAt: null,
       graceLeft: 0,
     };
-    const playerId = randomId();
     const normalizedName = this.normalizeOrGenerate(displayName);
     const room: Room = {
       code,
@@ -344,6 +365,12 @@ export class RoomManager {
       playerId,
       displayName: normalizedName,
       seat: 'driver',
+      tankId: FLEET_DEFAULT_TANK_ID,
+      assignment: {
+        playerId,
+        tankId: FLEET_DEFAULT_TANK_ID,
+        station: 'driver',
+      },
       hostPlayerId: playerId,
       phase: 'lobby',
       lobby,
@@ -368,9 +395,12 @@ export class RoomManager {
       this.sendWithSocket(socket, { t: 'error', code: 'started', message: 'That crew is already in a round.' });
       throw new Error('room started');
     }
+    const playerId = randomId();
     const client: Client = {
       id: randomId(),
       sessionId: randomId(),
+      playerId,
+      tankId: FLEET_DEFAULT_TANK_ID,
       role: 'gunner',
       room,
       socket,
@@ -386,7 +416,6 @@ export class RoomManager {
       throw new Error('room full');
     }
     room.gunner = client;
-    const playerId = randomId();
     const normalizedName = this.normalizeOrGenerate(displayName);
     room.players.push({
       playerId,
@@ -409,6 +438,12 @@ export class RoomManager {
       playerId,
       displayName: normalizedName,
       seat: 'gunner',
+      tankId: FLEET_DEFAULT_TANK_ID,
+      assignment: {
+        playerId,
+        tankId: FLEET_DEFAULT_TANK_ID,
+        station: 'gunner',
+      },
       hostPlayerId: room.hostPlayerId,
       phase: room.phase,
       sequenceBaseline: { inputSeq: client.inputSeq, actionSeq: client.actionSeq },
@@ -461,6 +496,12 @@ export class RoomManager {
         playerId: player.playerId,
         displayName: player.displayName,
         seat: player.seat,
+        tankId: candidate.tankId,
+        assignment: {
+          playerId: player.playerId,
+          tankId: candidate.tankId,
+          station: player.seat,
+        },
         hostPlayerId: room.hostPlayerId,
         phase: room.phase,
         sequenceBaseline: { inputSeq: candidate.inputSeq, actionSeq: candidate.actionSeq },
@@ -720,6 +761,11 @@ export class RoomManager {
   applyInput(client: Client, raw: Record<string, unknown>) {
     const room = client.room;
     if (!room || room.phase !== 'running' || !room.match || !client.role) return;
+    const tankId = resolveRequestTankId(raw.tankId, client);
+    if (tankId === null || tankId !== client.tankId) {
+      this.send(client, { t: 'error', code: 'wrong_tank', message: 'Input targets a tank this player does not own.' });
+      return;
+    }
     const seq = typeof raw.seq === 'number' ? raw.seq : 0;
     if (seq <= client.inputSeq) return; // sequence protection
     client.inputSeq = seq;
@@ -727,7 +773,7 @@ export class RoomManager {
     if (client.role === 'driver') {
       const driver = sanitizeDriver(raw.driver);
       if (driver) {
-        room.match.setDriverInput(driver, seq);
+        room.match.setDriverInput(driver, seq, { playerId: client.playerId });
         // Relay only sanitized, accepted Driver input to the Gunner so the
         // Gunner can predict the shared tank without trusting the Driver.
         // Edges are normalized per frame so the Gunner predictor applies
@@ -742,13 +788,18 @@ export class RoomManager {
       }
     } else if (client.role === 'gunner') {
       const gunner = sanitizeGunner(raw.gunner);
-      if (gunner) room.match.setGunnerInput(gunner, seq);
+      if (gunner) room.match.setGunnerInput(gunner, seq, { playerId: client.playerId });
     }
   }
 
   applyGunnerAction(client: Client, raw: Record<string, unknown>) {
     const room = client.room;
     if (!room || room.phase !== 'running' || !room.match || client.role !== 'gunner') return;
+    const tankId = resolveRequestTankId(raw.tankId, client);
+    if (tankId === null || tankId !== client.tankId) {
+      this.send(client, { t: 'error', code: 'wrong_tank', message: 'Action targets a tank this player does not own.' });
+      return;
+    }
     const actionSeq = typeof raw.actionSeq === 'number' ? raw.actionSeq : 0;
     if (actionSeq <= client.actionSeq) return; // sequence protection
     const action = raw.action as GunnerActionType;
@@ -760,7 +811,7 @@ export class RoomManager {
     const result = room.match.applyGunnerAction(action, actionSeq, {
       aimYaw: raw.aimYaw as number | undefined,
       aimPitch: raw.aimPitch as number | undefined,
-    });
+    }, { playerId: client.playerId });
     this.send(client, { t: 'actionResult', actionSeq, accepted: result.accepted, reason: result.reason });
   }
 
@@ -885,9 +936,14 @@ export class RoomManager {
     // Production multiplayer runs the main-stage horde loop. The room's
     // content metadata is authoritative when present (tests and fixture
     // servers keep the Demo mode); the live server pins mode.mainStage.
+    const assignments: PlayerAssignment[] = room.players.map((p) => ({
+      playerId: p.playerId,
+      tankId: FLEET_DEFAULT_TANK_ID,
+      station: p.seat,
+    }));
     room.match = this.pack
-      ? new Match(matchId, room.rematchModifier, this.pack, world, modeId)
-      : new Match(matchId, room.rematchModifier, undefined, world);
+      ? new Match(matchId, room.rematchModifier, this.pack, world, modeId, assignments)
+      : new Match(matchId, room.rematchModifier, undefined, world, undefined, assignments);
     const hordeDef = room.match.rules.hordeDirector;
     room.hordeReplication =
       hordeDef && hordeDef.enforceStage === true && room.match.runtime.systems.horde

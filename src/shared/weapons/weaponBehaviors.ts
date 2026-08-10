@@ -123,6 +123,7 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
         tz: nz,
         value: tracerDistance,
         actionSeq,
+        playerId: ctx.ownership.gunnerPlayerId ?? undefined,
       });
       ctx.eventBus.emit('weapon.fired', { weaponId: weapon.id, slot: 'primary', kind: 'mg' });
 
@@ -175,6 +176,7 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
         ty: muzzle.dy,
         tz: muzzle.dz,
         actionSeq,
+        playerId: ctx.ownership.gunnerPlayerId ?? undefined,
       });
       ctx.eventBus.emit('weapon.fired', { weaponId: weapon.id, slot: 'secondary', kind: 'cannon', chargeRatio: profile.chargeRatio });
       ctx.projectiles.spawn(
@@ -190,6 +192,8 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
           knockbackFalloffExponent: profile.knockbackFalloffExponent,
           chargeRatio: profile.chargeRatio,
           visualScale: profile.visualScale,
+          ownerTankId: ctx.ownership.tankId,
+          ownerPlayerId: ctx.ownership.gunnerPlayerId ?? undefined,
         },
       );
       if (profile.chargeRatio > 0) s.stats.chargedCannonShots++;

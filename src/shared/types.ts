@@ -2,6 +2,7 @@ import type { MovementRulesBlock } from './stats/rulesRevision';
 import type { DamageSource } from './damage/damageTypes';
 import type { SpawnOwnership } from './horde/spawnOwnership';
 import type { EnemyActionCue } from './animation/enemyActionCue';
+import type { PlayerId, TankId } from './fleet/ownership';
 import type {
   MatchFlowState,
   ProgressionSelectionState,
@@ -124,6 +125,10 @@ export interface ShellState {
   kind: 'cannon' | 'tower' | 'enemy';
   /** Projectile allegiance: enemy shells only affect the tank. */
   team: 'player' | 'enemy';
+  /** Stable owning tank id, captured at fire time (fleet identity). */
+  ownerTankId?: TankId;
+  /** Player credited for this projectile, captured at fire time. */
+  ownerPlayerId?: PlayerId;
   ownerEnemyId?: number;
   /** Compact presentation metadata captured at enemy fire time. */
   sourceTier?: 'fodder' | 'specialist' | 'elite' | 'boss';
@@ -185,6 +190,8 @@ export interface TruckState {
 }
 
 export interface TankState {
+  /** Stable fleet tank entity id (M01 identity; always 0 while one tank). */
+  tankId?: TankId;
   x: number;
   y: number;
   z: number;
@@ -392,6 +399,10 @@ export type SimEventType =
 export interface SimEvent {
   type: SimEventType;
   t: number;
+  /** Stable owning/context tank id for routing and attribution. */
+  tankId?: TankId;
+  /** Player owning the action that produced the event, when applicable. */
+  playerId?: PlayerId;
   x?: number;
   y?: number;
   z?: number;
@@ -437,6 +448,10 @@ export interface SimEvent {
 
 export interface ClientState {
   role: Role;
+  /** Stable player identity (created/joined payloads). */
+  playerId: string;
+  /** Stable tank identity assigned to this client (0 while one tank). */
+  tankId: TankId;
   roomCode: string;
   matchId: string;
 }

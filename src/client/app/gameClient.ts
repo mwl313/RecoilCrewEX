@@ -20,6 +20,8 @@ import { netcodeMetrics, F4Overlay } from '../netcode/netcodeMetrics';
 import { DRIVER_INPUT_INTERVAL, GUNNER_AIM_INTERVAL } from '../../shared/net/tuning';
 import type { GunnerActionType } from '../../shared/net/protocol';
 import type { TankImpulseWire } from '../../shared/effects/tankImpulseSystem';
+import type { TankId } from '../../shared/fleet/ownership';
+import { FLEET_DEFAULT_TANK_ID } from '../../shared/fleet/ownership';
 import type { DriverInput } from '../../shared/types';
 import type { ContentPack } from '../../shared/content/contentPack';
 import { MULTIPLAYER_SESSION, SINGLE_PLAYER_SESSION, type GameSessionContext } from '../../shared/session/gameSessionKind';
@@ -87,6 +89,7 @@ export class GameClient {
 
   singlePlayerMatch: Match | null = null;
   role: Role = 'driver';
+  private tankId: TankId = FLEET_DEFAULT_TANK_ID;
   session: GameSessionContext = MULTIPLAYER_SESSION;
   time = 0;
   private raf = 0;
@@ -363,6 +366,12 @@ export class GameClient {
     this.cameras.setRole(role);
     this.prediction.setRole(role);
     this.world.setCamera(this.cameras.activeCam.camera);
+  }
+
+  /** Authoritative tank identity for this client (server-provided). */
+  setTankId(tankId: TankId): void {
+    this.tankId = tankId;
+    this.prediction.setTankId(tankId);
   }
 
   startOnline(role: Role): void {
@@ -858,7 +867,7 @@ export class GameClient {
       aimPitch: turret.desiredPitch,
       primary: this.mouseDown('primary'),
       secondary: this.mouseDown('secondary'),
-    });
+    }, undefined, { playerId: 'single' });
     this.singlePlayerAcc += dt;
     const step = SINGLE_PLAYER_STEP;
     let guard = 0;
@@ -868,7 +877,7 @@ export class GameClient {
       // at step time means a press can never be overwritten by a neutral
       // frame before a step consumes it.
       const frame = this.sampleDriverInput();
-      m.setDriverInput({ ...frame });
+      m.setDriverInput({ ...frame }, undefined, { playerId: 'single' });
       // The frame is created; clear the latches so holding never repeats.
       this.input.clearDriverEdges();
       this.singlePlayerPreviousTank = { ...m.state.tank };
@@ -1148,12 +1157,18 @@ export class GameClient {
         dashPressed: data.dashPressed === true,
         jumpPressed: data.jumpPressed === true,
       };
-      this.onSendInput({ t: 'input', seq: this.prediction.nextSeq(), driver: input });
+      this.onSendInput({
+        t: 'input',
+        seq: this.prediction.nextSeq(),
+        tankId: this.tankId,
+        driver: input,
+      });
     } else {
       const turret = this.prediction.getTurretSpaces();
       this.onSendInput({
         t: 'input',
         seq: this.prediction.nextSeq(),
+        tankId: this.tankId,
         gunner: {
           aimYaw: data.aimYaw ?? turret.desiredYawLocal,
           aimPitch: data.aimPitch ?? turret.desiredPitch,
@@ -1208,7 +1223,7 @@ export class GameClient {
         m.applyGunnerAction('secondaryPressed', undefined, {
           aimYaw: turret.desiredYawLocal,
           aimPitch: turret.desiredPitch,
-        });
+        }, { playerId: 'single' });
       }
       if (charging && state.turret.cannonCooldown <= 0) {
         this.chargeHoldStart = performance.now();
@@ -1219,7 +1234,7 @@ export class GameClient {
       m.applyGunnerAction('secondaryReleased', undefined, {
         aimYaw: turret.desiredYawLocal,
         aimPitch: turret.desiredPitch,
-      });
+      }, { playerId: 'single' });
       this.cancelLocalCharge();
     }
     this.secondaryDown = secondary;

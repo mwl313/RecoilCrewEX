@@ -27,6 +27,8 @@ import { EnemySpatialIndex } from '../../spatial/enemySpatialIndex';
 import { HordeFlowField } from '../../navigation/hordeFlowField';
 import { HordeSectorAggregator } from '../../horde/hordeSectors';
 import type { MatchState, SimEvent } from '../../types';
+import type { MatchOwnership } from '../../fleet/ownership';
+import { createMatchOwnership } from '../../fleet/ownership';
 import { ProgressionSystem } from '../../progression/progressionSystem';
 import { XpShardSystem } from '../../pickups/xpShardSystem';
 import { RoundSystem } from './roundSystem';
@@ -66,6 +68,8 @@ export interface SystemContext {
   simTick: number;
   /** Gunner actionSeq awaiting its authoritative weapon impulse. */
   pendingActionSeq: number | undefined;
+  /** Per-match authoritative tank ownership (fleet M01 identity). */
+  ownership: MatchOwnership;
   enemies: EnemySystem;
   pickups: PickupSystem;
   drops: DropTableResolver;
@@ -99,7 +103,15 @@ export function pushEvent(
   z?: number,
   extra?: Partial<SimEvent>,
 ): void {
-  ctx.events.push({ type, t: ctx.state.time, x, y, z, ...extra });
+  ctx.events.push({
+    type,
+    t: ctx.state.time,
+    x,
+    y,
+    z,
+    tankId: ctx.ownership.tankId,
+    ...extra,
+  });
 }
 
 export function createSystemContext(
@@ -115,6 +127,7 @@ export function createSystemContext(
   sessionKind: 'singlePlayer' | 'multiplayer' = 'multiplayer',
   monsterSlots: Record<string, string> | null = null,
   monsterRun: SelectedMonsterRun | null = null,
+  ownership?: MatchOwnership,
 ): SystemContext {
   const ctx = {} as SystemContext;
   ctx.state = state;
@@ -126,6 +139,7 @@ export function createSystemContext(
   ctx.impulseEvents = impulseEvents;
   ctx.simTick = simTick;
   ctx.pendingActionSeq = undefined;
+  ctx.ownership = ownership ?? createMatchOwnership();
   ctx.damage = new DamageSystem(ctx);
   ctx.projectiles = new ProjectileSystem(ctx);
   ctx.recoil = new RecoilEffect(ctx);

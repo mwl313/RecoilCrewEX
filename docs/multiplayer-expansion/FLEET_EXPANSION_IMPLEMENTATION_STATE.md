@@ -14,9 +14,9 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M00 — Baseline and documentation
+- **Current milestone:** M01 — Generic IDs and ownership (COMPLETE, commit pending)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** none
+- **Completed milestones:** M00 (commit `484b0ec`); M01 (see report for ending SHA)
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -24,8 +24,8 @@ the authoritative engineering methodology is
 
 | Milestone | Status | Exit criteria summary |
 | --- | --- | --- |
-| M00 Baseline and documentation | IN PROGRESS (commit pending) | no gameplay change; baseline tests recorded; docs authority unambiguous |
-| M01 IDs and generic ownership | NOT STARTED | classic one-tank Multiplayer and Single Player unchanged |
+| M00 Baseline and documentation | COMPLETE (`484b0ec`) | no gameplay change; baseline tests recorded; docs authority unambiguous |
+| M01 IDs and generic ownership | COMPLETE (commit pending) | classic one-tank Multiplayer and Single Player unchanged |
 | M02 Fleet state with one tank | NOT STARTED | one-tank behavior identical through fleet collections |
 | M03 Per-tank runtime and rules | NOT STARTED | all singleton simulation behavior expressed through tank collection |
 | M04 Two online Solo tanks vertical slice | NOT STARTED | two players complete a match in two solo tanks |
@@ -47,7 +47,12 @@ the authoritative engineering methodology is
 - Dedicated long-horizon branch `codex/ex-fleet-expansion-long-horizon` created
   from that main state with the pre-existing M00 documentation worktree
   preserved (no user work discarded).
-- Protocol version: `PROTOCOL_VERSION = 21` (`src/shared/net/protocol.ts`),
+- Protocol version at baseline: `PROTOCOL_VERSION = 21`; bumped to **22** by M01
+  (fleet identity fields on input/action messages, created/joined payloads,
+  shell/event ownership metadata). Assertions updated in
+  `tests/combat05/instantTurret.test.ts`, `tests/lobby09/lobbyProtocol.test.ts`,
+  `tests/netcode/protocol.test.ts`, `tests/progression08/networkProtocol.test.ts`,
+  and `scripts/verify-full-round.mjs`.
   asserted by `tests/combat05/instantTurret.test.ts`, `tests/lobby09/lobbyProtocol.test.ts`
   and `tests/netcode/protocol.test.ts`.
 
@@ -122,11 +127,16 @@ implementation report.
 
 ## Active compatibility adapters/getters
 
-- None introduced in M00.
+- None introduced in M01. `tankId` on input/action messages is optional; the
+  server maps an omitted id to the sender's owned compatibility tank (id 0).
+  This legacy omission path is intentional and documented in
+  `src/server/room.ts` (`resolveRequestTankId`); it should be removed when the
+  fleet lobby lands in M05.
 
 ## Protocol and migration status
 
-- Protocol version: 21 (baseline). No protocol change in M00.
+- Protocol version: 22 (M01). New fields are additive; old clients that omit
+  `tankId` still play the single compatibility tank.
 - Future fleet protocol changes must bump `PROTOCOL_VERSION` deliberately with
   tests, and old clients must be rejected clearly.
 
@@ -143,10 +153,25 @@ implementation report.
   master prompt's "do not blindly move all documentation" rule.
 - Baseline pre-existing failures are documented and will be repaired when the
   owning milestone lands, not hidden or weakened.
+- M01 introduced `src/shared/fleet/ownership.ts` as the single source of
+  `PlayerId`/`TankId`/`TankStation`/`PlayerAssignment` primitives, plus a
+  per-match `MatchOwnership` context stamped on events and shells at fire
+  time (tank id always; player id on player-fired actions).
+- Server derives control from the authoritative assignment: input/action
+  messages that name a tank the sender does not own are rejected
+  (`wrong_tank`) before any state change.
 
 ## Tests run and latest results
 
-See M00 implementation report for exact commands and results.
+- M01 focused suite: `tests/fleet/ownership.test.ts` + `tests/fleet/identityNetwork.test.ts` — 8/8 PASS.
+- `tsc --noEmit` — PASS.
+- `npm test` — 200/206 files pass; 1568/1577 tests pass. The same 9
+  pre-existing failures remain (none introduced by M01).
+- `npm run build` — PASS.
+- `npm run test:netcode:e2e` — 4/5 PASS; the `reconnect seeds transport
+  sequences` spec fails identically at clean HEAD (proven in an isolated
+  HEAD worktree), so it is a pre-existing browser-suite failure, not an M01
+  regression.
 
 ## Browser/manual qualification performed
 
@@ -161,10 +186,10 @@ See M00 implementation report for exact commands and results.
 
 ## Next exact task
 
-M01 — Generic IDs and ownership (still one tank):
-introduce `PlayerId`/`TankId`/station assignment primitives with tank ID on
-events/projectiles/inputs internally while preserving current one-tank
-behavior, then run focused tests + regression, report, and commit.
+M02 — Fleet state model with one compatibility tank:
+replace the singular `MatchState.tank`/`turret` with an authoritative
+`fleet.tanks[0]` (+ players/assignments) collection while preserving
+one-tank behavior through documented temporary compatibility getters.
 
 ## Authoritative files
 

@@ -3,6 +3,8 @@ import type { GroundQuery } from '../../shared/sim/groundQuery';
 import { resolveArenaBounds, STATIC_GROUND_QUERY } from '../../shared/sim/groundQuery';
 import { stepTankKinematics, tankDashDiagnostics, type TankDashDiagnostics, type TankKinematicState } from '../../shared/sim/tankKinematics';
 import type { MovementRulesBlock } from '../../shared/stats/rulesRevision';
+import type { TankId } from '../../shared/fleet/ownership';
+import { FLEET_DEFAULT_TANK_ID } from '../../shared/fleet/ownership';
 import type { DriverInput, ModifierId, TankState } from '../../shared/types';
 import type { TankImpulseWire } from '../../shared/effects/tankImpulseSystem';
 import { opSeqByKind, type OpEntry } from '../../shared/sim/opLog';
@@ -20,6 +22,8 @@ const GROUND_MARGIN = 1;
 
 export interface QueuedDriverInput {
   seq: number;
+  /** Stable tank identity of the queued input (fleet M01). */
+  tankId: TankId;
   input: DriverInput;
 }
 
@@ -178,17 +182,17 @@ export class SharedTankPredictor {
   }
 
   /** Local Driver sequenced input (also used by Single Player parity). */
-  pushInput(seq: number, input: DriverInput): void {
+  pushInput(seq: number, input: DriverInput, tankId: TankId = FLEET_DEFAULT_TANK_ID): void {
     if (this.disabled) return;
-    this.pendingInputs.push({ seq, input });
+    this.pendingInputs.push({ seq, tankId, input });
     if (this.pendingInputs.length > MAX_PENDING_INPUTS) this.pendingInputs.shift();
   }
 
   /** Server-relayed sanitized accepted Driver input (Gunner source). */
-  pushRelayInput(seq: number, input: DriverInput): void {
+  pushRelayInput(seq: number, input: DriverInput, tankId: TankId = FLEET_DEFAULT_TANK_ID): void {
     if (this.disabled) return;
     this.lastRelayInput = input;
-    this.pendingInputs.push({ seq, input });
+    this.pendingInputs.push({ seq, tankId, input });
     if (this.pendingInputs.length > MAX_PENDING_INPUTS) this.pendingInputs.shift();
   }
 

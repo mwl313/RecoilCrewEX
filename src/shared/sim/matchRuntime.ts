@@ -43,14 +43,26 @@ import type {
   SimEvent,
   TruckState,
 } from '../types';
+import type {
+  MatchOwnership,
+  PlayerAssignment,
+  PlayerId,
+  TankId,
+} from '../fleet/ownership';
+import {
+  createMatchOwnership,
+  defaultAssignments,
+  FLEET_DEFAULT_TANK_ID,
+} from '../fleet/ownership';
 
 function makeBarrels(world: ArenaWorld): BarrelState[] {
   return world.barrels.map((b) => ({ id: b.id, x: b.x, z: b.z, exploded: false, fuseT: 0, flash: 0, hp: 0 }));
 }
 
-function initialTank(rules: MatchRules, world: ArenaWorld): MatchState['tank'] {
+function initialTank(rules: MatchRules, world: ArenaWorld, tankId: TankId): MatchState['tank'] {
   const spawn = world.spawnPoints[0];
   return {
+    tankId,
     x: spawn.x,
     y: world.groundHeightAt(spawn.x, spawn.z),
     z: spawn.z,
@@ -84,13 +96,13 @@ function initialTank(rules: MatchRules, world: ArenaWorld): MatchState['tank'] {
   };
 }
 
-function initialState(matchId: string, rules: MatchRules, world: ArenaWorld): MatchState {
+function initialState(matchId: string, rules: MatchRules, world: ArenaWorld, tankId: TankId): MatchState {
   return {
     matchId,
     time: 0,
     duration: rules.duration,
     phase: 'running',
-    tank: initialTank(rules, world),
+    tank: initialTank(rules, world, tankId),
     turret: {
       yaw: Math.PI / 2,
       pitch: 0.05,
@@ -156,6 +168,10 @@ function initialState(matchId: string, rules: MatchRules, world: ArenaWorld): Ma
 export class MatchRuntime {
   state: MatchState;
   readonly rules: MatchRules;
+  /** Authoritative player→station→tank assignments (M01 identity). */
+  readonly assignments: PlayerAssignment[];
+  /** Per-match authoritative ownership of the simulated tank. */
+  readonly ownership: MatchOwnership;
   events: SimEvent[] = [];
   results: MatchResults | null = null;
   readonly systems: SystemContext;
@@ -201,10 +217,25 @@ export class MatchRuntime {
     definition?: DemoScoreAttackModeDefinition,
     world?: ArenaWorld,
     hordeDirector?: ResolvedHordeDirector | null,
+    assignments?: PlayerAssignment[],
   ) {
     this.rules = rules ?? MatchRules.fromLegacyConfig(modifier);
     this.world = world ?? createStaticArenaWorld();
-    this.state = initialState(matchId, this.rules, this.world);
+    const sessionKind =
+      this.rules.sessionPolicy.kind === 'singlePlayer' ? 'singlePlayer' : 'multiplayer';
+    this.assignments =
+      assignments && assignments.length > 0
+        ? assignments
+        : defaultAssignments(sessionKind, []);
+    this.ownership = createMatchOwnership(
+      this.assignments[0]?.tankId ?? FLEET_DEFAULT_TANK_ID,
+    );
+    for (const a of this.assignments) {
+      if (a.tankId !== this.ownership.tankId) continue;
+      if (a.station === 'driver') this.ownership.driverPlayerId = a.playerId;
+      else if (a.station === 'gunner') this.ownership.gunnerPlayerId = a.playerId;
+    }
+    this.state = initialState(matchId, this.rules, this.world, this.ownership.tankId);
     this.fallTracker = new AuthoritativeFallTracker(this.state.tank.grounded, this.state.tank.y);
     this.eventBus = new GameplayEventBus();
     const monsterRun = this.resolveMonsterRun(matchId);
@@ -226,6 +257,7 @@ export class MatchRuntime {
       this.rules.sessionPolicy.kind === 'singlePlayer' ? 'singlePlayer' : 'multiplayer',
       monsterSlots,
       monsterRun,
+      this.ownership,
     );
     this.modeDefinition = definition ?? null;
     this.mode = new DemoScoreAttackModeRuntime(this.modeDefinition ?? this.legacyModeDefinition(), this.systems);
@@ -266,12 +298,18 @@ export class MatchRuntime {
   }
 
   /** Authoritative path: rules resolved from the validated content pack. */
-  static fromContentPack(pack: ContentPack, matchId: string, modifier: ModifierId = 'none', modeId?: string): MatchRuntime {
+  static fromContentPack(
+    pack: ContentPack,
+    matchId: string,
+    modifier: ModifierId = 'none',
+    modeId?: string,
+    assignments?: PlayerAssignment[],
+  ): MatchRuntime {
     const selectedModeId = modeId ?? pack.modeId;
     const definition = new DemoScoreAttackModeDefinition(pack.getMode(selectedModeId), pack);
     const rules = MatchRules.fromContentPack(pack, modifier, selectedModeId);
     const hordeDirector = rules.hordeDirector ? resolveHordeDirector(pack, rules.hordeDirector) : null;
-    return new MatchRuntime(matchId, modifier, rules, definition, undefined, hordeDirector);
+    return new MatchRuntime(matchId, modifier, rules, definition, undefined, hordeDirector, assignments);
   }
 
   /** Phase 3: authoritative match on a specific arena world. */
@@ -281,12 +319,13 @@ export class MatchRuntime {
     world: ArenaWorld,
     modifier: ModifierId = 'none',
     modeId?: string,
+    assignments?: PlayerAssignment[],
   ): MatchRuntime {
     const selectedModeId = modeId ?? pack.modeId;
     const definition = new DemoScoreAttackModeDefinition(pack.getMode(selectedModeId), pack);
     const rules = MatchRules.fromContentPack(pack, modifier, selectedModeId);
     const hordeDirector = rules.hordeDirector ? resolveHordeDirector(pack, rules.hordeDirector) : null;
-    return new MatchRuntime(matchId, modifier, rules, definition, world, hordeDirector);
+    return new MatchRuntime(matchId, modifier, rules, definition, world, hordeDirector, assignments);
   }
 
   /** Client-safe path: rules resolved from legacy constants (same values). */
@@ -316,8 +355,13 @@ export class MatchRuntime {
     return out;
   }
 
-  setDriverInput(input: DriverInput, seq?: number) {
+  setDriverInput(
+    input: DriverInput,
+    seq?: number,
+    owner?: { playerId?: PlayerId },
+  ) {
     if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') return;
+    if (owner?.playerId !== undefined) this.ownership.driverPlayerId = owner.playerId;
     if (seq !== undefined && seq > this.opState.lastDriverInputSeq) {
       this.opState.lastDriverInputSeq = seq;
       recordOp(this.opState, 'd', seq);
@@ -337,8 +381,13 @@ export class MatchRuntime {
     }
   }
 
-  setGunnerInput(input: GunnerInput, seq?: number) {
+  setGunnerInput(
+    input: GunnerInput,
+    seq?: number,
+    owner?: { playerId?: PlayerId },
+  ) {
     if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') return;
+    if (owner?.playerId !== undefined) this.ownership.gunnerPlayerId = owner.playerId;
     if (seq !== undefined && seq > this.opState.lastGunnerInputSeq) {
       this.opState.lastGunnerInputSeq = seq;
     }
@@ -353,10 +402,12 @@ export class MatchRuntime {
     action: GunnerActionType,
     seq?: number,
     aim?: { aimYaw?: number; aimPitch?: number },
+    owner?: { playerId?: PlayerId },
   ): { accepted: boolean; reason?: string } {
     if (this.systems.progression.isEnabled && this.state.matchFlow !== 'playing') {
       return { accepted: false, reason: 'paused' };
     }
+    if (owner?.playerId !== undefined) this.ownership.gunnerPlayerId = owner.playerId;
     const t = this.state.tank;
     const tur = this.state.turret;
     if (t.deadT > 0) return { accepted: false, reason: 'dead' };
@@ -405,6 +456,19 @@ export class MatchRuntime {
 
   getGunnerInput(): GunnerInput {
     return { ...this.gunnerInput };
+  }
+
+  /** Stable tank entity id of this match's tank (0 until the fleet grows). */
+  getTankId(): TankId {
+    return this.ownership.tankId;
+  }
+
+  getAssignments(): PlayerAssignment[] {
+    return [...this.assignments];
+  }
+
+  assignmentForPlayer(playerId: PlayerId): PlayerAssignment | null {
+    return this.assignments.find((a) => a.playerId === playerId) ?? null;
   }
 
   clearInputs() {
@@ -527,9 +591,14 @@ export class MatchRuntime {
       dt,
       {
       onRampLaunch: () => this.push('assist', t.x, t.y, t.z, { label: 'LAUNCHED' }),
-        onJump: () => this.push('jump', t.x, t.y, t.z),
+        onJump: () => this.push('jump', t.x, t.y, t.z, {
+          playerId: this.ownership.driverPlayerId ?? undefined,
+        }),
         onDash: () => {
-          this.push('dash', t.x, t.y, t.z, { yaw: t.yaw });
+          this.push('dash', t.x, t.y, t.z, {
+            yaw: t.yaw,
+            playerId: this.ownership.driverPlayerId ?? undefined,
+          });
           this.systems.progression.notifyDash();
         },
       },
@@ -811,6 +880,14 @@ export class MatchRuntime {
 
   // ---------------------------------------------------------------- misc
   private push(type: SimEvent['type'], x?: number, y?: number, z?: number, extra?: Partial<SimEvent>) {
-    this.events.push({ type, t: this.state.time, x, y, z, ...extra });
+    this.events.push({
+      type,
+      t: this.state.time,
+      x,
+      y,
+      z,
+      tankId: this.ownership.tankId,
+      ...extra,
+    });
   }
 }
