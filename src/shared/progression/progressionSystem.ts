@@ -168,7 +168,23 @@ export class ProgressionSystem {
 
   // ------------------------------------------------------------ XP / flow
   addXp(value: number, x?: number, y?: number, z?: number): void {
-    this.grantXp(value, 'direct', x !== undefined && y !== undefined && z !== undefined ? { x, y, z } : undefined);
+    const primary = this.ctx.state.fleet.players[0]?.playerId ?? 'single';
+    this.grantPlayerXp(
+      primary,
+      value,
+      'direct',
+      x !== undefined && y !== undefined && z !== undefined ? { x, y, z } : undefined,
+    );
+  }
+
+  /** M07: personal XP entry point (owner-locked shard collection etc.). */
+  addPlayerXp(playerId: string, value: number, x?: number, y?: number, z?: number): void {
+    this.grantPlayerXp(
+      playerId,
+      value,
+      'direct',
+      x !== undefined && y !== undefined && z !== undefined ? { x, y, z } : undefined,
+    );
   }
 
   noteMissedShard(value: number): void {
@@ -208,10 +224,59 @@ export class ProgressionSystem {
     }
   }
 
+  /**
+   * M07: authoritative personal XP grant. Mirrors grantXp but credits only
+   * the owning player; never shared with fleet members.
+   */
+  private grantPlayerXp(
+    playerId: string,
+    value: number,
+    source: ProgressionXpSource,
+    position?: { x: number; y: number; z: number },
+  ): void {
+    if (!this.isEnabled || value <= 0) return;
+    const result = this.teamXp.addPlayerXp(playerId, value);
+    this.ctx.eventBus.emit('progressionEvent', {
+      type: 'xpCollected',
+      value: result.gained,
+      source,
+      playerId,
+      x: position?.x,
+      y: position?.y,
+      z: position?.z,
+    });
+    this.advanceProgressionFlow(Date.now());
+    if (result.gained > 0) {
+      const tank = this.ctx.state.fleet.tanks.find((t) => t.id === this.ownershipTankFor(playerId));
+      const body = tank?.body ?? this.ctx.state.tank;
+      pushEvent(this.ctx, 'xpGained', body.x, body.y + 2.15, body.z, {
+        value: result.gained,
+        kind: source,
+        playerId,
+        deferUntilPlaying: this.ctx.state.matchFlow !== 'playing',
+      });
+    }
+  }
+
+  private ownershipTankFor(playerId: string): number {
+    const assignment = this.ctx.state.fleet.players.find(
+      (p) => p.playerId === playerId,
+    )?.assignment;
+    return assignment?.tankId ?? 0;
+  }
+
   tryStartLevelUp(nowMs: number): boolean {
     const s = this.ctx.state;
     if (!this.isEnabled || s.matchFlow !== 'playing' || s.phase !== 'running') return false;
-    if (s.teamProgression.pendingLevelUps <= 0) return false;
+    if (s.teamProgression.pendingLevelUps <= 0) {
+      // M07 bridge: personal level-ups flow through the existing offer UI
+      // one at a time. The team counter is a compatibility projection.
+      const levelingPlayer = s.fleet.players.find((p) => p.progression.pendingLevelUps > 0);
+      if (!levelingPlayer) return false;
+      levelingPlayer.progression.pendingLevelUps--;
+      s.teamProgression.pendingLevelUps = 1;
+      s.teamProgression.level = levelingPlayer.progression.level;
+    }
     const policy = this.modePolicy();
     const rules = this.ctx.rules;
     const roleSeparated = policy?.levelUpSelection === 'roleSeparated';
@@ -352,7 +417,10 @@ export class ProgressionSystem {
       this.beginRelicReveal(next, nowMs, undefined, undefined);
       return;
     }
-    if (s.teamProgression.pendingLevelUps > 0) {
+    if (
+      s.teamProgression.pendingLevelUps > 0 ||
+      s.fleet.players.some((p) => p.progression.pendingLevelUps > 0)
+    ) {
       this.tryStartLevelUp(nowMs);
     }
   }
@@ -684,7 +752,12 @@ export class ProgressionSystem {
   }
 
   // ---------------------------------------------------------- rewards
-  private onEntityKilled(payload: { enemy: { id: number; x: number; y: number; z: number }; source: DamageSource; weaponId?: string }): void {
+  private onEntityKilled(payload: {
+    enemy: { id: number; x: number; y: number; z: number };
+    source: DamageSource;
+    weaponId?: string;
+    attribution?: import('../fleet/attribution').CombatAttribution;
+  }): void {
     if (!this.isEnabled) return;
     const s = this.ctx.state;
     const enemy = s.enemies.find((e) => e.id === payload.enemy.id);
@@ -702,6 +775,8 @@ export class ProgressionSystem {
     const rewardClass = normalizedEnemyClass(enemy);
     const isBoss = rewardClass === 'boss';
     const isLeader = !isBoss && isWaveLeader(enemy);
+    const ownerPlayerId = payload.attribution?.sourcePlayerId ?? null;
+    const ownerTankId = payload.attribution?.sourceTankId ?? null;
 
     if (monster) {
       if (!monster.xpAwarded) {
@@ -709,17 +784,29 @@ export class ProgressionSystem {
         const rewardsDef = this.ctx.rules.enemyXpRewards.get('enemyXpRewards.mainStage');
         const range = rewardsDef?.visualShardCounts[rewardClass] ?? [1, 1];
         const count = range[0] + (enemy!.id % (range[1] - range[0] + 1));
-        this.spawnXpBundle(monster.resolvedRewardXp, count, payload.enemy.x, payload.enemy.z);
+        if (ownerPlayerId !== null) {
+          this.spawnXpBundle(
+            monster.resolvedRewardXp,
+            count,
+            payload.enemy.x,
+            payload.enemy.z,
+            ownerPlayerId,
+            ownerTankId ?? undefined,
+          );
+        }
       }
     } else {
       const def = this.ctx.rules.progressionContent!;
       const xp = def.enemyXpRewards[rewardClass] ?? def.enemyXpRewards.ambient;
-      if (isLeader) {
-        this.grantXp(def.enemyXpRewards.elite, 'waveLeader', payload.enemy);
+      if (ownerPlayerId === null) {
+        // Environment kills award no player XP (design 17.3).
+        this.telemetry.xpMissed += xp;
+      } else if (isLeader) {
+        this.grantPlayerXp(ownerPlayerId, def.enemyXpRewards.elite, 'waveLeader', payload.enemy);
       } else if (isBoss) {
-        this.grantXp(def.enemyXpRewards.boss, 'boss', payload.enemy);
+        this.grantPlayerXp(ownerPlayerId, def.enemyXpRewards.boss, 'boss', payload.enemy);
       } else {
-        this.spawnXpShard(xp, payload.enemy.x, payload.enemy.z);
+        this.spawnXpShard(xp, payload.enemy.x, payload.enemy.z, ownerPlayerId, ownerTankId ?? undefined);
       }
     }
 
@@ -777,22 +864,41 @@ export class ProgressionSystem {
     return this.createChest(source, placement.x, placement.z, placement.y - 0.4);
   }
 
-  private spawnXpShard(value: number, x: number, z: number): void {
+  private spawnXpShard(
+    value: number,
+    x: number,
+    z: number,
+    ownerPlayerId?: string,
+    ownerTankId?: number,
+  ): void {
     if (!this.isEnabled) return;
     const def = this.ctx.rules.progressionContent;
     if (!def || value <= 0) return;
-    this.ctx.xpShards.spawn(Math.max(1, Math.round(value)), x, z);
+    this.ctx.xpShards.spawn(Math.max(1, Math.round(value)), x, z, ownerPlayerId, ownerTankId);
   }
 
   /** Deterministic value-preserving visual bundle for monster kills. */
-  private spawnXpBundle(value: number, count: number, x: number, z: number): void {
+  private spawnXpBundle(
+    value: number,
+    count: number,
+    x: number,
+    z: number,
+    ownerPlayerId?: string,
+    ownerTankId?: number,
+  ): void {
     if (!this.isEnabled || value <= 0 || count <= 0) return;
     const base = Math.floor(value / count);
     const remainder = value % count;
     for (let i = 0; i < count; i++) {
       const shardValue = base + (i < remainder ? 1 : 0);
       if (shardValue <= 0) continue;
-      this.ctx.xpShards.spawn(shardValue, x + (i - (count - 1) / 2) * 0.8, z);
+      this.ctx.xpShards.spawn(
+        shardValue,
+        x + (i - (count - 1) / 2) * 0.8,
+        z,
+        ownerPlayerId,
+        ownerTankId,
+      );
     }
   }
 

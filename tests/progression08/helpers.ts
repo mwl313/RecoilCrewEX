@@ -21,7 +21,14 @@ export function spawnEnemy(m: MatchRuntime, defId = 'enemy.scrapBug', x = 10, z 
 
 export function killEnemy(m: MatchRuntime, id: number, source: 'cannon' | 'mg' | 'dash' | 'test' = 'cannon'): void {
   const e = m.state.enemies.find((candidate) => candidate.id === id);
-  if (e) m.systems.damage.applyEnemy(e, 9999, source);
+  if (e) {
+    m.systems.damage.applyEnemy(e, 9999, source, undefined, {
+      sourcePlayerId: m.state.fleet.players[0]?.playerId ?? 'single',
+      sourceTankId: m.state.fleet.tanks[0]?.id ?? 0,
+      sourceStation: 'solo',
+      sourceKind: source === 'dash' ? 'dash' : source === 'mg' ? 'mg' : 'cannon',
+    });
+  }
   m.takeEvents();
 }
 

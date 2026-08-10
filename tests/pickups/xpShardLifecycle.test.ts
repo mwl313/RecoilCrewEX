@@ -30,7 +30,12 @@ describe('XP shard lifecycle (bug-fix phase 5)', () => {
     const def = pack.getEnemy('enemy.quaternius.ninja');
     const e = m.runtime.systems.enemies.spawnEnemyDef(def, m.state.tank.x + 3, m.state.tank.z)!;
     expect(m.state.xpShards.length).toBe(0);
-    m.runtime.systems.damage.applyEnemy(e, 999999, 'test');
+    m.runtime.systems.damage.applyEnemy(e, 999999, 'test', undefined, {
+      sourcePlayerId: 'single',
+      sourceTankId: 0,
+      sourceStation: 'solo',
+      sourceKind: 'cannon',
+    });
     m.step(DT);
     expect(m.state.xpShards.length).toBeGreaterThan(0);
     for (const shard of m.state.xpShards) {
@@ -42,7 +47,7 @@ describe('XP shard lifecycle (bug-fix phase 5)', () => {
   it('collects a shard once: one XP grant, one pickup event, removal from state', () => {
     const m = makeMatch();
     step(m, 4);
-    const xpBefore = m.state.teamProgression.currentXp;
+    const xpBefore = m.state.fleet.players[0].progression.currentXp;
     m.runtime.systems.xpShards.spawn(5, m.state.tank.x, m.state.tank.z);
     expect(m.state.xpShards.length).toBe(1);
     let pickupEvents = 0;
@@ -53,7 +58,7 @@ describe('XP shard lifecycle (bug-fix phase 5)', () => {
       }
     }
     expect(m.state.xpShards.length).toBe(0);
-    expect(m.state.teamProgression.currentXp).toBe(xpBefore + 5);
+    expect(m.state.fleet.players[0].progression.currentXp).toBe(xpBefore + 5);
     expect(pickupEvents).toBe(1);
   });
 
@@ -129,7 +134,12 @@ describe('XP shard lifecycle (bug-fix phase 5)', () => {
     expect(manager.size).toBeGreaterThan(0);
     for (const id of ids) {
       const e = m.state.enemies.find((x) => x.id === id);
-      if (e) m.runtime.systems.damage.applyEnemy(e, 999999, 'test');
+      if (e) m.runtime.systems.damage.applyEnemy(e, 999999, 'test', undefined, {
+        sourcePlayerId: 'single',
+        sourceTankId: 0,
+        sourceStation: 'solo',
+        sourceKind: 'cannon',
+      });
     }
     step(m, 2);
     expect(manager.size).toBe(0);

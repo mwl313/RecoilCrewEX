@@ -8,6 +8,8 @@ import type {
 } from './damageTypes';
 import type { TankId } from '../fleet/ownership';
 import { tankBodyById } from '../fleet/combat';
+import type { CombatAttribution } from '../fleet/attribution';
+import { environmentAttribution } from '../fleet/attribution';
 
 /**
  * Authoritative damage application. Enemies/tank/barrels receive damage
@@ -19,7 +21,13 @@ import { tankBodyById } from '../fleet/combat';
 export class DamageSystem {
   constructor(private readonly ctx: SystemContext) {}
 
-  applyEnemy(enemy: EnemyState, amount: number, source: DamageSource, weaponId?: string): DamageResult {
+  applyEnemy(
+    enemy: EnemyState,
+    amount: number,
+    source: DamageSource,
+    weaponId?: string,
+    attribution?: CombatAttribution,
+  ): DamageResult {
     const e = enemy;
     if (!e.alive) return { applied: false, killed: false, amount: 0, targetId: e.id };
     if (source === 'mg') this.ctx.combo.addContribution('gunner', 0.2);
@@ -48,10 +56,22 @@ export class DamageSystem {
       kind: e.type,
       source,
     });
-    const applied: DamageAppliedEvent = { targetId: e.id, targetKind: 'enemy', amount: modified, source, weaponId };
+    const applied: DamageAppliedEvent = {
+      targetId: e.id,
+      targetKind: 'enemy',
+      amount: modified,
+      source,
+      weaponId,
+      attribution,
+    };
     this.ctx.eventBus.emit('damage.applied', applied);
     if (e.hp <= 0) {
-      const killed: EntityKilledEvent = { enemy: { id: e.id, type: e.type, x: e.x, y: e.y, z: e.z }, source, weaponId };
+      const killed: EntityKilledEvent = {
+        enemy: { id: e.id, type: e.type, x: e.x, y: e.y, z: e.z },
+        source,
+        weaponId,
+        attribution,
+      };
       this.ctx.eventBus.emit('entity.killed', killed);
       // Deliver synchronously so the scoring/drop reaction runs in the exact
       // legacy position (before the next enemy is processed).
@@ -109,8 +129,9 @@ export class DamageSystem {
     return { applied: true, killed: t.integrity <= 0, amount, targetId: 'tank' };
   }
 
-  applyBarrel(barrel: BarrelState, amount: number): void {
+  applyBarrel(barrel: BarrelState, amount: number, attribution?: CombatAttribution): void {
     if (barrel.exploded) return;
+    if (attribution) barrel.triggerAttribution = attribution;
     barrel.hp = (barrel.hp ?? 0) + amount;
     if (barrel.hp >= this.ctx.rules.config.weapons.barrelHp) {
       barrel.exploded = true;

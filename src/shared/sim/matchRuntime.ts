@@ -56,7 +56,7 @@ import {
   ownershipForTank,
 } from '../fleet/ownership';
 import type { FleetMatchState } from '../fleet/state';
-import { createRewardGuardState, createTankRelicState } from '../fleet/state';
+import { createPlayerProgression, createRewardGuardState, createTankRelicState } from '../fleet/state';
 import { FleetSystem } from '../fleet/fleetSystem';
 
 function makeBarrels(world: ArenaWorld): BarrelState[] {
@@ -172,6 +172,7 @@ function initialState(
       playerId: a.playerId,
       connected: true,
       assignment: { ...a },
+      progression: createPlayerProgression(a.playerId),
     })),
     assignments: assignments.map((a) => ({ ...a })),
   };
@@ -689,7 +690,15 @@ export class MatchRuntime {
       if (!e.alive) continue;
       const d = dist(b.x, b.z, e.x, e.z);
       if (d < radius + this.systems.enemies.radiusFor(e)) {
-        this.systems.damage.applyEnemy(e, dmg, 'barrel');
+        this.systems.damage.applyEnemy(
+          e,
+          dmg,
+          'barrel',
+          undefined,
+          b.triggerAttribution
+            ? { ...b.triggerAttribution, sourceKind: 'barrel' }
+            : undefined,
+        );
       }
     }
     for (const entity of s.fleet.tanks) {
@@ -705,7 +714,7 @@ export class MatchRuntime {
     for (const other of s.barrels) {
       if (other.exploded || other === b) continue;
       if (dist(b.x, b.z, other.x, other.z) < w.barrelChainRadius) {
-        this.systems.damage.applyBarrel(other, 999);
+        this.systems.damage.applyBarrel(other, 999, b.triggerAttribution);
         this.push('chainExplode', other.x, 0.8, other.z, { id: other.id });
       }
     }

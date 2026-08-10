@@ -8,8 +8,8 @@ describe('progression lifecycle (progression08)', () => {
     a.state.teamProgression.relicStacks['relic.magnet_core'] = 1;
     a.systems.capabilities.grant('tank.roadkillContact', 'relic:relic.roadkill');
     const b = makeMatch('mode.singlePlayerScoreAttack', 'match-b');
-    expect(b.state.teamProgression.level).toBe(1);
-    expect(b.state.teamProgression.totalXpCollected).toBe(0);
+    expect(b.state.fleet.players[0].progression.level).toBe(1);
+    expect(b.state.fleet.players[0].progression.totalXpCollected).toBe(0);
     expect(b.state.teamProgression.relicStacks).toEqual({});
     expect(b.state.build.capabilities).not.toContain('tank.roadkillContact');
   });
@@ -30,7 +30,7 @@ describe('progression lifecycle (progression08)', () => {
     m.systems.enemies.purge((x) => x.id === e.id);
     expect(m.state.xpShards.length).toBe(0);
     expect(m.state.chests.length).toBe(0);
-    expect(m.state.teamProgression.totalXpCollected).toBe(0);
+    expect(m.state.fleet.players[0].progression.totalXpCollected).toBe(0);
   });
 
   it('repeated level-ups stay bounded and deterministic', () => {
@@ -43,8 +43,8 @@ describe('progression lifecycle (progression08)', () => {
         m.submitProgressionSelection('single', active.offerId, 0);
       }
     }
-    expect(m.state.teamProgression.level).toBeGreaterThan(1);
+    expect(m.state.fleet.players[0].progression.level).toBeGreaterThan(1);
     expect(m.state.matchFlow).toBe('playing');
-    expect(m.state.teamProgression.pendingLevelUps).toBe(0);
+    expect(m.state.fleet.players[0].progression.pendingLevelUps).toBe(0);
   });
 });

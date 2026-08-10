@@ -3,6 +3,7 @@ import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { ShellCombatPayload, ShellState } from '../types';
 import type { PlayerId, TankId } from '../fleet/ownership';
 import { livingTankBodies, tankIdOfBody } from '../fleet/combat';
+import type { CombatAttribution } from '../fleet/attribution';
 import { createBuiltinProjectileBehaviors } from './projectileBehaviors';
 import { ProjectileBehaviorRegistry } from './projectileBehaviorRegistry';
 import { projectileWithinVerticalBody } from '../enemies/enemyCollisionGeometry';
@@ -284,13 +285,20 @@ export class ProjectileSystem {
     const outerMult = resolver.resolve('weapon.splashOuterMultiplier');
     const splashNearby = this.ctx.enemySpatial.queryCircle(sh.x, sh.z, radius + 4);
     let firstHitEnemyId: number | null = null;
+    const shellAttribution: CombatAttribution = {
+      sourcePlayerId: sh.ownerPlayerId ?? null,
+      sourceTankId: sh.ownerTankId ?? null,
+      sourceStation: null,
+      sourceKind: 'cannon',
+      sourceWeaponId: sh.weaponId,
+    };
     for (const e of splashNearby) {
       if (!e.alive) continue;
       const d = dist(sh.x, sh.z, e.x, e.z);
       const rr = this.ctx.enemies.radiusFor(e);
       if (d < radius + rr) {
         const falloff = d < radius * innerRatio ? innerMult : outerMult;
-        this.ctx.damage.applyEnemy(e, dmg * falloff, 'cannon', sh.weaponId);
+        this.ctx.damage.applyEnemy(e, dmg * falloff, 'cannon', sh.weaponId, shellAttribution);
         if (firstHitEnemyId === null) firstHitEnemyId = e.id;
       }
     }
@@ -299,7 +307,7 @@ export class ProjectileSystem {
       if (b.exploded) continue;
       const d = dist(sh.x, sh.z, b.x, b.z);
       if (d < this.ctx.rules.matchConfig.barrelRadius + 0.8) {
-        this.ctx.damage.applyBarrel(b, 999);
+        this.ctx.damage.applyBarrel(b, 999, shellAttribution);
       }
     }
     const tankD = dist(sh.x, sh.z, s.tank.x, s.tank.z);

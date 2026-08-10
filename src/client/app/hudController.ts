@@ -4,6 +4,8 @@ import type { HordeMonsterStageView } from '../../shared/net/protocol';
 
 export interface HudContext {
   role: Role;
+  /** M07: local player id for personal progression presentation. */
+  localPlayerId?: string;
   peerConnected: boolean;
   ping: number;
   fps: number;

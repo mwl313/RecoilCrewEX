@@ -1,6 +1,7 @@
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { EnemyState } from '../types';
 import type { TankId } from '../fleet/ownership';
+import { driverAttribution } from '../fleet/attribution';
 import { intervalOverlapsTankHurtCapsule, resolveTankHurtCapsule } from './tankHurtVolume';
 
 /**
@@ -71,7 +72,13 @@ export class TankContactCombat {
         this.lastDashHit.set(key, s.time);
         if (dashDamage <= 0) continue;
 
-        const result = this.ctx.damage.applyEnemy(e, dashDamage, 'dash');
+        const result = this.ctx.damage.applyEnemy(
+          e,
+          dashDamage,
+          'dash',
+          undefined,
+          driverAttribution(this.ctx, tankId, 'dash'),
+        );
         if (e.alive && knockback < 1) {
           // The chassis bleeds a little speed; the enemy gets a small pop.
           t.vx *= knockback;
@@ -112,7 +119,13 @@ export class TankContactCombat {
             // damage" (UNSTOPPABLE) must not leak into non-Dash contact.
             const roadkillBaseDamage = this.ctx.rules.resolver.getBase('tank.dashContactDamage');
             const damage = Math.max(1, Math.round(roadkillBaseDamage * speedRatio * coefficient));
-            const result = this.ctx.damage.applyEnemy(e, damage, 'roadkill');
+            const result = this.ctx.damage.applyEnemy(
+              e,
+              damage,
+              'roadkill',
+              undefined,
+              driverAttribution(this.ctx, tankId, 'contact'),
+            );
             this.ctx.progression?.recordRoadkill(speed, maxSpeed, damage);
             if (result.killed) this.ctx.progression?.recordRoadkillKill();
             const dirX = d > 0.001 ? (e.x - t.x) / d : 0;

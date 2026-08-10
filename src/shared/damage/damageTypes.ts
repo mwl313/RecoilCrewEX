@@ -58,10 +58,13 @@ export interface DamageAppliedEvent {
   amount: number;
   source: DamageSource;
   weaponId?: string;
+  attribution?: CombatAttribution;
 }
 
 export interface EntityKilledEvent {
   enemy: { id: number; type: string; x: number; y: number; z: number };
   source: DamageSource;
   weaponId?: string;
+  attribution?: CombatAttribution;
 }
+import type { CombatAttribution } from '../fleet/attribution';

@@ -115,6 +115,8 @@ export interface HudEncounterBar {
 
 export interface HudProjectionContext {
   role: Role;
+  /** M07: the local player's authoritative id for personal progression. */
+  localPlayerId?: string;
   peerConnected: boolean;
   ping: number;
   fps: number;
@@ -337,6 +339,10 @@ export class HudProjector {
       aliveElites.length <= 1 ? (aliveElites[0] ? [aliveElites[0]] : eliteRows) : eliteRows;
     const boss = monsterView?.encounters.find((e) => e.kind === 'boss');
     const teamProgression = state.teamProgression;
+    const localProgression =
+      opts.localPlayerId !== undefined
+        ? state.fleet?.players.find((p) => p.playerId === opts.localPlayerId)?.progression
+        : undefined;
     const progressionVisible = opts.rules?.progressionEnabled ?? teamProgression !== undefined;
     const currentXp = teamProgression?.currentXp ?? 0;
     const xpForNextLevel = Math.max(1, teamProgression?.xpForNextLevel ?? 1);
@@ -380,13 +386,22 @@ export class HudProjector {
       },
       progression: {
         visible: progressionVisible,
-        level: teamProgression?.level ?? 1,
-        currentXp,
-        xpForNextLevel,
-        ratio: Math.max(0, Math.min(1, currentXp / xpForNextLevel)),
+        level: localProgression?.level ?? teamProgression?.level ?? 1,
+        currentXp: localProgression?.currentXp ?? currentXp,
+        xpForNextLevel: localProgression?.xpForNextLevel ?? xpForNextLevel,
+        ratio: Math.max(
+          0,
+          Math.min(
+            1,
+            (localProgression?.currentXp ?? currentXp) /
+              Math.max(0.001, localProgression?.xpForNextLevel ?? xpForNextLevel),
+          ),
+        ),
         ratioMax: 1,
-        pendingLevelUps: teamProgression?.pendingLevelUps ?? 0,
-        upgradePending: (teamProgression?.pendingLevelUps ?? 0) > 0 || state.matchFlow === 'upgradeSelection',
+        pendingLevelUps: localProgression?.pendingLevelUps ?? teamProgression?.pendingLevelUps ?? 0,
+        upgradePending:
+          (localProgression?.pendingLevelUps ?? teamProgression?.pendingLevelUps ?? 0) > 0 ||
+          state.matchFlow === 'upgradeSelection',
       },
       prompt,
       promptSub,

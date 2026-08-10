@@ -6,6 +6,7 @@ import type { WeaponRuntimeState } from './weaponRuntimeState';
 import { computeWeaponMountWorldPose, resolveTerrainSafeMuzzle } from '../vehicle/tankRigGeometry';
 import { resolveCannonShotProfile } from './cannonShotProfile';
 import { rayVerticalBodyHitDistance } from '../enemies/enemyCollisionGeometry';
+import { weaponAttribution } from '../fleet/attribution';
 
 /**
  * World muzzle origin + direction resolved from the shared tank rig
@@ -133,7 +134,13 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
         const hitY = muzzle.y + ny * bestT;
         const hitZ = muzzle.z + nz * bestT;
         pushEvent(ctx, 'mgHit', hitX, hitY, hitZ, { id: bestEnemy.id, kind: 'enemy', value: damage });
-        ctx.damage.applyEnemy(bestEnemy, damage, 'mg', weapon.id);
+        ctx.damage.applyEnemy(
+          bestEnemy,
+          damage,
+          'mg',
+          weapon.id,
+          weaponAttribution(ctx, 'mg', weapon.id),
+        );
         return;
       }
       if (hitBarrel && bestBarrel) {
@@ -141,7 +148,7 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
         const hitY = muzzle.y + ny * bestBarrelT;
         const hitZ = muzzle.z + nz * bestBarrelT;
         pushEvent(ctx, 'mgHit', hitX, hitY, hitZ, { id: bestBarrel.id, kind: 'barrel', value: damage });
-        ctx.damage.applyBarrel(bestBarrel, damage);
+        ctx.damage.applyBarrel(bestBarrel, damage, weaponAttribution(ctx, 'mg', weapon.id));
       }
     },
   });

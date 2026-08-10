@@ -23,7 +23,7 @@ describe('XP shards and magnet collection (progression08)', () => {
     // Collected shards are removed from authoritative state (bug-fix
     // phase 5: no unbounded growth); the XP is granted exactly once.
     expect(m.state.xpShards.length).toBe(0);
-    expect(m.state.teamProgression.totalXpCollected).toBe(10); // single player xpMultiplier 2
+    expect(m.state.fleet.players[0].progression.totalXpCollected).toBe(10); // single player xpMultiplier 2
   });
 
   it('magnet radius pulls shards toward the tank with proximity acceleration', () => {
@@ -45,9 +45,9 @@ describe('XP shards and magnet collection (progression08)', () => {
     const m = makeMatch();
     m.systems.xpShards.spawn(1, m.state.tank.x + 0.1, m.state.tank.z);
     step(m, 1);
-    const before = m.state.teamProgression.totalXpCollected;
+    const before = m.state.fleet.players[0].progression.totalXpCollected;
     step(m, 5);
-    expect(m.state.teamProgression.totalXpCollected).toBe(before);
+    expect(m.state.fleet.players[0].progression.totalXpCollected).toBe(before);
   });
 
   it('MAGNET CORE stacks additively increase the radius', () => {

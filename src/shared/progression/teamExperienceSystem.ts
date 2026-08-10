@@ -2,6 +2,7 @@ import type { LevelCurveDefinition } from '../content/schemas/progression';
 import type { MatchState } from '../types';
 import { applyXp } from './levelCurve';
 import type { ProgressionTelemetry } from './progressionTelemetry';
+import type { PlayerId } from '../fleet/ownership';
 
 /**
  * Authoritative team experience. XP is team-shared; each crossed threshold
@@ -37,5 +38,29 @@ export class TeamExperienceSystem {
     if (this.state.teamProgression.pendingLevelUps <= 0) return false;
     this.state.teamProgression.pendingLevelUps--;
     return true;
+  }
+
+  /**
+   * M07: personal XP. Every player owns an independent level/XP record;
+   * fleet members never share this state.
+   */
+  addPlayerXp(playerId: PlayerId, rawAmount: number): { gained: number; levelUps: number } {
+    if (this.state.phase !== 'running') return { gained: 0, levelUps: 0 };
+    const player = this.state.fleet.players.find((p) => p.playerId === playerId);
+    if (!player) return { gained: 0, levelUps: 0 };
+    const prog = player.progression;
+    if (prog.level >= (this.curve.maximumLevel ?? Infinity)) return { gained: 0, levelUps: 0 };
+    const gained = Math.max(0, Math.round(rawAmount * this.xpMultiplier()));
+    if (gained <= 0) return { gained: 0, levelUps: 0 };
+    const before = prog.level;
+    const result = applyXp(this.curve, prog.level, prog.currentXp, gained);
+    prog.level = result.level;
+    prog.currentXp = result.currentXp;
+    prog.xpForNextLevel = result.xpForNextLevel;
+    prog.pendingLevelUps += result.pendingLevelUps;
+    prog.totalXpCollected += gained;
+    this.telemetry.xpCollectedPerMinute += gained;
+    if (result.level > before) this.telemetry.levelUpTimes.push(this.state.time);
+    return { gained, levelUps: result.pendingLevelUps };
   }
 }

@@ -144,7 +144,12 @@ describe('monster stage timeline', () => {
     const def = pack.getEnemy(bossId);
     const boss = prod.systems.enemies.spawnEnemyDef(def, 5, 5);
     if (!boss) throw new Error('boss spawn failed');
-    prod.systems.damage.applyEnemy(boss, 99999, 'test');
+    prod.systems.damage.applyEnemy(boss, 99999, 'test', undefined, {
+      sourcePlayerId: 'single',
+      sourceTankId: 0,
+      sourceStation: 'solo',
+      sourceKind: 'cannon',
+    });
     expect(prod.state.phase).toBe('results');
     expect(prod.state.matchFlow).toBe('clear');
     expect(prod.state.stats.score).toBe(800);
@@ -168,7 +173,12 @@ describe('monster stage timeline', () => {
     const prod = MatchRuntime.fromContentPack(pack, `prod-score-${_rewardClass}`, 'none', 'mode.mainStage');
     const enemy = prod.systems.enemies.spawnEnemyDef(pack.getEnemy(enemyId), 5, 5);
     if (!enemy) throw new Error(`${enemyId} spawn failed`);
-    prod.systems.damage.applyEnemy(enemy, 99999, 'test');
+    prod.systems.damage.applyEnemy(enemy, 99999, 'test', undefined, {
+      sourcePlayerId: 'single',
+      sourceTankId: 0,
+      sourceStation: 'solo',
+      sourceKind: 'cannon',
+    });
     expect(prod.state.stats.kills).toBe(1);
     expect(prod.state.stats.score).toBe(expectedScore);
   });
@@ -243,7 +253,12 @@ describe('monster stage timeline', () => {
     const foe = prod.systems.enemies.spawnEnemyDef(ambient, 5, 5);
     if (!foe) throw new Error('spawn failed');
     const expected = foe.monster!.resolvedRewardXp;
-    prod.systems.damage.applyEnemy(foe, 99999, 'test');
+    prod.systems.damage.applyEnemy(foe, 99999, 'test', undefined, {
+      sourcePlayerId: 'single',
+      sourceTankId: 0,
+      sourceStation: 'solo',
+      sourceKind: 'cannon',
+    });
     expect(foe.monster!.xpAwarded).toBe(true);
     const shards = prod.state.xpShards;
     expect(shards).toHaveLength(1);
@@ -254,7 +269,12 @@ describe('monster stage timeline', () => {
     if (!leader) throw new Error('elite spawn failed');
     const eliteXp = leader.monster!.resolvedRewardXp;
     const before = prod.state.xpShards.length;
-    prod.systems.damage.applyEnemy(leader, 99999, 'test');
+    prod.systems.damage.applyEnemy(leader, 99999, 'test', undefined, {
+      sourcePlayerId: 'single',
+      sourceTankId: 0,
+      sourceStation: 'solo',
+      sourceKind: 'cannon',
+    });
     const newShards = prod.state.xpShards.slice(before);
     expect(newShards.length).toBeGreaterThanOrEqual(3);
     expect(newShards.length).toBeLessThanOrEqual(5);
@@ -292,7 +312,12 @@ describe('monster stage timeline', () => {
     if (!foe) throw new Error('wizard spawn failed');
     for (let i = 0; i < 150 && foe.telegraph === 0; i++) prod.step(1 / 60);
     expect(foe.telegraph).toBeGreaterThan(0);
-    prod.systems.damage.applyEnemy(foe, 99999, 'test');
+    prod.systems.damage.applyEnemy(foe, 99999, 'test', undefined, {
+      sourcePlayerId: 'single',
+      sourceTankId: 0,
+      sourceStation: 'solo',
+      sourceKind: 'cannon',
+    });
     for (let i = 0; i < 180; i++) prod.step(1 / 60);
     expect(prod.state.shells.filter((sh) => sh.kind === 'enemy')).toHaveLength(0);
     const playerShell = prod.systems.projectiles.spawn(0, 1, 0, 1, 0, 0, 10, 'cannon', 5);
@@ -341,7 +366,12 @@ describe('monster stage timeline', () => {
     for (let i = 0; i < 30 && !prod.systems.enemies.hasActiveAttackCycle(enemy.id); i++) prod.step(1 / 60);
     expect(prod.systems.enemies.meleeReservedFor(enemy.id)).toBe(true);
     expect(prod.systems.enemies.hasActiveAttackCycle(enemy.id)).toBe(true);
-    prod.systems.damage.applyEnemy(enemy, 99999, 'test');
+    prod.systems.damage.applyEnemy(enemy, 99999, 'test', undefined, {
+      sourcePlayerId: 'single',
+      sourceTankId: 0,
+      sourceStation: 'solo',
+      sourceKind: 'cannon',
+    });
     expect(prod.systems.enemies.meleeReservedFor(enemy.id)).toBe(false);
     expect(prod.systems.enemies.hasActiveAttackCycle(enemy.id)).toBe(false);
 
@@ -381,7 +411,12 @@ describe('monster stage timeline', () => {
     const def = pack.getEnemy('enemy.quaternius.ninja');
     const foe = prod.systems.enemies.spawnEnemyDef(def, prod.state.tank.x + 5, prod.state.tank.z);
     if (!foe) throw new Error('spawn failed');
-    prod.systems.damage.applyEnemy(foe, 99999, 'test');
+    prod.systems.damage.applyEnemy(foe, 99999, 'test', undefined, {
+      sourcePlayerId: 'single',
+      sourceTankId: 0,
+      sourceStation: 'solo',
+      sourceKind: 'cannon',
+    });
     for (let i = 0; i < 3; i++) prod.step(1 / 60);
     expect(prod.systems.enemies.semanticFor(foe.id).action).toBe('Death');
   });

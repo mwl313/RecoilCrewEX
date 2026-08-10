@@ -9,7 +9,13 @@ import { livingTankBodies } from '../fleet/combat';
 export class XpShardSystem {
   constructor(private readonly ctx: SystemContext) {}
 
-  spawn(value: number, x: number, z: number): void {
+  spawn(
+    value: number,
+    x: number,
+    z: number,
+    ownerPlayerId?: string,
+    ownerTankId?: number,
+  ): void {
     if (!this.ctx.rules.progressionEnabled) return;
     const s = this.ctx.state;
     const def = this.ctx.rules.xpPickupContent;
@@ -25,6 +31,8 @@ export class XpShardSystem {
       vz: 0,
       age: 0,
       collected: false,
+      ownerPlayerId,
+      ownerTankId,
     });
     void life;
   }
@@ -51,25 +59,24 @@ export class XpShardSystem {
         this.ctx.progression?.noteMissedShard(shard.value);
         continue;
       }
-      let t = tanks[0];
-      let bestD = Math.hypot(t.x - shard.x, t.z - shard.z);
-      for (const tank of tanks) {
-        const d = Math.hypot(tank.x - shard.x, tank.z - shard.z);
-        if (d < bestD) {
-          bestD = d;
-          t = tank;
-        }
-      }
+      // M07 owner lock: only the owning tank can magnetize/collect a shard;
+      // a split tank may collect shards belonging to either occupant.
+      const ownerTank = shard.ownerTankId !== undefined
+        ? this.ctx.state.fleet.tanks.find((e) => e.id === shard.ownerTankId && e.body.deadT <= 0)
+        : undefined;
+      const t = ownerTank ? ownerTank.body : tanks[0];
+      const bestD = Math.hypot(t.x - shard.x, t.z - shard.z);
       const dx = t.x - shard.x;
       const dz = t.z - shard.z;
       const d = Math.hypot(dx, dz);
       if (d < collectRadius) {
         shard.collected = true;
-        this.ctx.progression?.addXp(shard.value, shard.x, shard.y, shard.z);
+        const ownerPlayerId = shard.ownerPlayerId ?? this.ctx.state.fleet.players[0]?.playerId ?? 'single';
+        this.ctx.progression?.addPlayerXp(ownerPlayerId, shard.value, shard.x, shard.y, shard.z);
         pushXpEvent(this.ctx, shard, shard.value);
         continue;
       }
-      if (d < magnet) {
+      if (d < magnet && (!shard.ownerTankId || ownerTank)) {
         const closeness = 1 - d / Math.max(0.001, magnet);
         const pull = minimumPullSpeed + (maximumPullSpeed - minimumPullSpeed) * Math.pow(closeness, accelerationExponent);
         const nx = dx / (d || 1);

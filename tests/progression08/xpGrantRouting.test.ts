@@ -53,11 +53,13 @@ function bossMatch(id: string) {
 }
 
 describe('unified XP grant routing (progression08 hardening)', () => {
+  const personal = (m: MatchRuntime) => m.state.fleet.players[0].progression;
+
   it('wave leader XP crossing a threshold starts upgrade selection immediately', () => {
     const { m, leader } = leaderMatch('leader-threshold');
-    const before = m.state.teamProgression.totalXpCollected;
+    const before = personal(m).totalXpCollected;
     killEnemy(m, leader.id, 'cannon');
-    expect(m.state.teamProgression.totalXpCollected).toBeGreaterThan(before);
+    expect(personal(m).totalXpCollected).toBeGreaterThan(before);
     expect(m.state.teamProgression.pendingLevelUps).toBeGreaterThan(0);
     expect(m.state.matchFlow).toBe('upgradeSelection');
     expect(m.state.teamProgression.activeSelection?.kind).toBe('upgrade');
@@ -72,7 +74,7 @@ describe('unified XP grant routing (progression08 hardening)', () => {
     const events: string[] = [];
     m.eventBus.subscribe('progressionEvent', (p: { type: string }) => events.push(p.type));
     killEnemy(m, leader.id, 'cannon');
-    expect(m.state.teamProgression.totalXpCollected).toBeGreaterThan(0);
+    expect(personal(m).totalXpCollected).toBeGreaterThan(0);
     m.eventBus.drain();
     expect(events).toContain('xpCollected');
   });
@@ -81,7 +83,8 @@ describe('unified XP grant routing (progression08 hardening)', () => {
     const { m, leader } = leaderMatch('leader-multi');
     killEnemy(m, leader.id, 'cannon');
     // elite 40 × single-player multiplier 2 = 80 XP → crosses 20 and 45.
-    expect(m.state.teamProgression.pendingLevelUps).toBe(2);
+    expect(personal(m).pendingLevelUps).toBe(1); // one promoted to the offer
+    expect(m.state.teamProgression.pendingLevelUps).toBe(1);
     expect(m.state.matchFlow).toBe('upgradeSelection');
     resolveAllOffers(m);
     expect(m.state.teamProgression.pendingLevelUps).toBe(0);
@@ -91,7 +94,7 @@ describe('unified XP grant routing (progression08 hardening)', () => {
   it('boss XP records but terminal clear wins and cannot deadlock', () => {
     const { m, boss } = bossMatch('boss-terminal');
     killEnemy(m, boss.id, 'cannon');
-    expect(m.state.teamProgression.totalXpCollected).toBeGreaterThan(0);
+    expect(personal(m).totalXpCollected).toBeGreaterThan(0);
     m.state.matchFlow = 'clear';
     m.state.phase = 'results';
     m.checkProgressionTimeout(Date.now() + 60_000);
@@ -104,9 +107,9 @@ describe('unified XP grant routing (progression08 hardening)', () => {
     const m = makeMatch('mode.singlePlayerScoreAttack', 'terminal-xp');
     m.state.matchFlow = 'gameOver';
     m.state.phase = 'results';
-    const before = m.state.teamProgression.totalXpCollected;
+    const before = personal(m).totalXpCollected;
     m.systems.progression.addXp(200);
-    expect(m.state.teamProgression.totalXpCollected).toBe(before);
+    expect(personal(m).totalXpCollected).toBe(before);
     expect(m.state.teamProgression.activeSelection).toBeNull();
     expect(m.state.matchFlow).toBe('gameOver');
   });
@@ -135,7 +138,7 @@ describe('unified XP grant routing (progression08 hardening)', () => {
     (files['relic-pools/main.json'] as { relicIds: string[] }).relicIds = ['relic.phase_dash'];
     const pack = new ContentLoader().loadFromRecords(manifest, files);
     const m = MatchRuntime.fromContentPack(pack, 'duplicate-xp', 'none', 'mode.singlePlayerScoreAttack');
-    const before = m.state.teamProgression.totalXpCollected;
+    const before = personal(m).totalXpCollected;
     const c1 = m.systems.progression.spawnChest('map', 3, 3);
     const r1 = revealChest(m, c1, 1000);
     expect(r1?.duplicateConverted).toBe(false);
@@ -143,7 +146,7 @@ describe('unified XP grant routing (progression08 hardening)', () => {
     const c2 = m.systems.progression.spawnChest('map', 4, 4);
     c2.lifecycle = 'closed';
     expect(m.openProgressionChest(c2.id, 5000)).toBeNull();
-    expect(m.state.teamProgression.totalXpCollected).toBe(before);
+    expect(personal(m).totalXpCollected).toBe(before);
     expect(m.takeEvents()).not.toContainEqual(expect.objectContaining({ type: 'xpGained' }));
   });
 });

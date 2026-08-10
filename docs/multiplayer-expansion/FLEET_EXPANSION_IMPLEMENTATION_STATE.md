@@ -14,9 +14,9 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M06 — Multiple Split-control tanks (COMPLETE, commit pending)
+- **Current milestone:** M07 — Personal kill attribution and XP (COMPLETE, commit pending)
 - **Substep:** none (single-step milestone)
-- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (see report for ending SHA)
+- **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (see report for ending SHA)
 - **Overall goal:** complete M00 through M11 sequentially; every milestone green,
   checkpointed with its own local commit, before continuing.
 
@@ -32,7 +32,8 @@ the authoritative engineering methodology is
 | M05 Generic 1–4 player fleet lobby | COMPLETE (commit pending) | valid solo-tank layouts launch |
 | M05 Generic 1–4 player fleet lobby | COMPLETE (`5732fd0`) | valid solo-tank layouts launch |
 | M06 Multiple Split-control tanks | COMPLETE (commit pending) | all valid 1–4 player compositions launch and control correctly |
-| M07 Personal kill attribution and XP | NOT STARTED | killer receives XP; no other player receives/steals it |
+| M06 Multiple Split-control tanks | COMPLETE (`ad4c70c`) | all valid 1–4 player compositions launch and control correctly |
+| M07 Personal kill attribution and XP | COMPLETE (commit pending) | killer receives XP; no other player receives/steals it |
 | M08 Live personal upgrades | NOT STARTED | four players may select independently while battle continues |
 | M09 Tank-owned relics | NOT STARTED | different tanks can develop different relic builds |
 | M10 Tank archetypes | NOT STARTED | multiple balanced selectable tanks |
@@ -164,6 +165,13 @@ implementation report.
   reach every connected player (previously only `room.driver`/`room.gunner`,
   which silently dropped players 3–4); room cleanup keys on player count
   rather than seat slots.
+- M07: XP/levels are personal (`fleet.players[].progression`); team XP is no
+  longer the accumulation path. `teamProgression.pendingLevelUps` remains a
+  documented compatibility projection through the upgrade-offer bridge
+  (one personal pending promoted per offer) until M08 replaces it.
+- M07: `tests/progression08/*`, `tests/pickups/xpShardLifecycle.test.ts`,
+  and `tests/monsterStage.test.ts` were updated to the authoritative
+  personal-XP semantics (attribution-carrying kills, personal counters).
 
 ## Protocol and migration status
 
@@ -230,6 +238,19 @@ implementation report.
   the local tank id, per-tank clear-input routing, and full 4-player
   broadcasts. Two split crews and mixed split+solo compositions are covered
   by unit and browser tests.
+- M07 implemented personal kill attribution and XP:
+  - `CombatAttribution` captured at damage creation (MG/cannon via weapon
+    behaviors, dash/roadkill via driver attribution, barrels with chain
+    inheritance, projectile splash from shell owners); environment kills
+    award nothing;
+  - owner-locked XP shards (only the owner tank collects; a split tank
+    collects for either occupant; no cross-fleet theft);
+  - per-player level curve application and independent level/XP totals;
+  - personal pending level-ups flow through the existing offer UI via the
+    documented bridge;
+  - HUD presents the local player's level/XP;
+  - reconnect restores personal progression because it lives in the
+    replicated `fleet.players[]` state.
 
 ## Tests run and latest results
 
@@ -273,6 +294,11 @@ implementation report.
 - M06: `e2e/fleet-two-crews.spec.ts` — PASS (four players, two split crews,
   independent tank control). Combined browser gates 9/9 (excluding the
   documented pre-existing reconnect spec).
+- M07: `npm test` — 206/206 files pass; 1603/1612 tests pass (same 9
+  pre-existing failures; no new failures).
+- M07: `npm run build` — PASS.
+- M07: progression browser gate — level-up, relic, world-chest, and
+  multiplayer world-chest specs PASS (4/4).
 
 ## Browser/manual qualification performed
 
@@ -287,11 +313,12 @@ implementation report.
 
 ## Next exact task
 
-M07 — Personal kill attribution and XP:
-replace shared team XP with authoritative player-owned progression; capture
-CombatAttribution on every damage path (MG/cannon/dash/barrel/chain/delayed),
-owner-lock XP shards, per-player level curves and HUD, reconnect-restored
-progression, and prevent XP theft between fleet members.
+M08 — Live personal upgrades:
+move upgrade offers/modifiers from the team projection to per-player
+progression with independent offer generation, non-pausing live right-side
+selection (`1/2/3`, pointer lock retained), deterministic timeout/auto-pick,
+per-player/station/tank modifier scoping, and the bounded server-authoritative
+Reward Guard.
 
 ## Authoritative files
 

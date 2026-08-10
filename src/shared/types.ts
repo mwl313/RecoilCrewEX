@@ -4,6 +4,7 @@ import type { SpawnOwnership } from './horde/spawnOwnership';
 import type { EnemyActionCue } from './animation/enemyActionCue';
 import type { PlayerId, TankId } from './fleet/ownership';
 import type { FleetMatchState } from './fleet/state';
+import type { CombatAttribution } from './fleet/attribution';
 import type {
   MatchFlowState,
   ProgressionSelectionState,
@@ -121,6 +122,9 @@ export interface XpShardState {
   vz: number;
   age: number;
   collected: boolean;
+  /** M07: only the owning tank may collect; award goes to this player. */
+  ownerPlayerId?: PlayerId;
+  ownerTankId?: TankId;
 }
 
 export interface ShellState {
@@ -178,6 +182,8 @@ export interface BarrelState {
   fuseT: number;
   flash: number;
   hp: number;
+  /** M07: captured attribution of the action that triggered this barrel. */
+  triggerAttribution?: CombatAttribution;
 }
 
 export interface TruckState {

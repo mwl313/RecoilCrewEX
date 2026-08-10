@@ -44,6 +44,33 @@ export interface FleetPlayerMatchState {
   playerId: PlayerId;
   connected: boolean;
   assignment: PlayerAssignment;
+  /** M07: personal XP/level progression (never shared across the fleet). */
+  progression: PlayerProgressionState;
+}
+
+/** Personal progression (design 18.1). Upgrade fields land with M08. */
+export interface PlayerProgressionState {
+  playerId: PlayerId;
+  level: number;
+  currentXp: number;
+  xpForNextLevel: number;
+  totalXpCollected: number;
+  pendingLevelUps: number;
+  levelUpOffersCompleted: number;
+  upgradeSummary: Array<{ statId: string; additiveTotal: number; multiplierProduct: number; effectCount: number }>;
+}
+
+export function createPlayerProgression(playerId: PlayerId): PlayerProgressionState {
+  return {
+    playerId,
+    level: 1,
+    currentXp: 0,
+    xpForNextLevel: 20,
+    totalXpCollected: 0,
+    pendingLevelUps: 0,
+    levelUpOffersCompleted: 0,
+    upgradeSummary: [],
+  };
 }
 
 export interface FleetMatchState {

@@ -1048,6 +1048,7 @@ function onFrame(g: GameClient, state: MatchState) {
   const objective = hudController.projectObjective(state, (x, y, z) => g.projectWorld(x, y, z));
   hudController.update(state, {
     role,
+    localPlayerId,
     peerConnected,
     ping: pingMs,
     fps: lastFps,

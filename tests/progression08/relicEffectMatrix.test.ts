@@ -220,7 +220,7 @@ describe('all 28 shipped relic effects', () => {
     const m = makeMatch();
     own(m, 'relic.xp_surge');
     m.systems.progression.addXp(5);
-    expect(m.state.teamProgression.totalXpCollected).toBe(20);
+    expect(m.state.fleet.players[0].progression.totalXpCollected).toBe(20);
   });
 
   it('26 PHOENIX CORE revives once at half integrity', () => {
