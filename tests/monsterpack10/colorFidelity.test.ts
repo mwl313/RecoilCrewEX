@@ -11,10 +11,10 @@ describe('Monster Pack source-color fidelity', () => {
   it('keeps every hero palette within the source fidelity envelope', async () => {
     const root = process.cwd();
     const baseline = JSON.parse(
-      readFileSync(path.join(root, 'docs', 'quality', 'MONSTER_COLOR_FIDELITY_BASELINE.json'), 'utf8'),
+      readFileSync(path.join(root, 'docs', 'legacy', 'quality', 'MONSTER_COLOR_FIDELITY_BASELINE.json'), 'utf8'),
     ) as Baseline;
     const variants = JSON.parse(
-      readFileSync(path.join(root, 'docs', 'monsterpack10', 'source-manifests', 'runtime_variants.json'), 'utf8'),
+      readFileSync(path.join(root, 'docs', 'legacy', 'monsterpack10', 'source-manifests', 'runtime_variants.json'), 'utf8'),
     ) as { variants: Record<string, { variant: string; sourceModelId: string; outputFile: string }> };
     const heroes = Object.values(variants.variants).filter((entry) => entry.variant === 'hero');
     expect(heroes).toHaveLength(45);

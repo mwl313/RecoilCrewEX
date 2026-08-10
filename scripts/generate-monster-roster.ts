@@ -323,7 +323,7 @@ function definitionFor(row: MonsterRow): Record<string, unknown> {
 
 const allRows = [...ORDINARY, ...ELITES, ...BOSSES, ...CROSS_ROLES];
 const slugs = new Set(allRows.map((r) => r.slug));
-const catalog = JSON.parse(fs.readFileSync('docs/monsterpack10/source-manifests/monster_catalog.json', 'utf8')) as {
+const catalog = JSON.parse(fs.readFileSync('docs/legacy/monsterpack10/source-manifests/monster_catalog.json', 'utf8')) as {
   models: Array<{ slug: string }>;
 };
 const missing = catalog.models.filter((m) => !slugs.has(m.slug)).map((m) => m.slug);

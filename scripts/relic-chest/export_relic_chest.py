@@ -16,7 +16,7 @@ from mathutils import Matrix, Vector
 
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "docs/relics/source/ultimate-rpg-items/Chest_Closed.blend"
+SOURCE = ROOT / "docs/legacy/relics/source/ultimate-rpg-items/Chest_Closed.blend"
 OUTPUT = ROOT / "public/assets/models/items/relic-chest/relic-chest.glb"
 HINGE = Vector((0.0, 0.4090001629865654, 0.4355505736912692))
 OPEN_ANGLE_DEGREES = -55.791075

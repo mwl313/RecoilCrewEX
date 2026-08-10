@@ -2,7 +2,11 @@
 
 > **One tank. Two brains. Zero brakes.**
 
-Play Here: https://mwl313.github.io/RecoilCrewDS/
+Repository: https://github.com/mwl313/RecoilCrewEX
+
+> RecoilCrewEX is being expanded into a 1–4 player fleet game. See the
+> [Fleet Multiplayer Expansion Design](docs/multiplayer-expansion/RECOILCREW_EX_FLEET_MULTIPLAYER_EXPANSION_DESIGN.md)
+> and the [documentation index](docs/README.md) for the authoritative design.
 
 Recoil Crew is a browser-based action game about sharing one heavily armed tank.
 
@@ -79,8 +83,8 @@ In Multiplayer, movement controls belong to the Driver and weapon controls belon
 ### Installation
 
 ```bash
-git clone https://github.com/mwl313/RecoilCrewDS.git
-cd RecoilCrewDS
+git clone https://github.com/mwl313/RecoilCrewEX.git
+cd RecoilCrewEX
 npm install
 ```
 

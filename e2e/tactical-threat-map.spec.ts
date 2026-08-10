@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
-const EVIDENCE_DIR = 'docs/parallel-enemy-pressure/workstream-03-tactical-threat-map/screenshots';
+const EVIDENCE_DIR = 'docs/legacy/parallel-enemy-pressure/workstream-03-tactical-threat-map/screenshots';
 
 async function startSinglePlayer(page: Page): Promise<void> {
   await page.goto('/?test=1&nodebug=1&map=urban400');

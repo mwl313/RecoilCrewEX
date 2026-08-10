@@ -10,7 +10,7 @@ import { expect, test } from '@playwright/test';
  */
 test.use({ baseURL: 'http://localhost:8096' });
 
-const SHOT_DIR = 'docs/monster-system/qualification-screenshots';
+const SHOT_DIR = 'docs/legacy/monster-system/qualification-screenshots';
 
 test('monster-fix2 gallery: grounding, XP pressure, airborne, protocol gate', async ({ page }) => {
   test.setTimeout(240_000);

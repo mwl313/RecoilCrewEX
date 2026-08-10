@@ -1,0 +1,175 @@
+# Fleet Expansion Implementation State
+
+**Project:** RecoilCrewEX  
+**Repository:** `mwl313/RecoilCrewEX` (local only; never push, never merge to main)  
+**Integration branch:** `codex/ex-fleet-expansion-long-horizon`  
+**Baseline SHA:** `0daeff0a5afaf5b14e6d5575322b9a176cd8295e` (main at start)
+
+This file is the durable cross-run memory for the fleet multiplayer expansion.
+Update it at the end of every milestone. The authoritative product
+specification is
+`docs/multiplayer-expansion/RECOILCREW_EX_FLEET_MULTIPLAYER_EXPANSION_DESIGN.md`;
+the authoritative engineering methodology is
+`docs/multiplayer-expansion/CODEX_CLI_DEEPSEEK_FLASH_FLEET_EXPANSION_MASTER_PROMPT.md`.
+
+## Status
+
+- **Current milestone:** M00 — Baseline and documentation
+- **Substep:** none (single-step milestone)
+- **Completed milestones:** none
+- **Overall goal:** complete M00 through M11 sequentially; every milestone green,
+  checkpointed with its own local commit, before continuing.
+
+## Milestone status
+
+| Milestone | Status | Exit criteria summary |
+| --- | --- | --- |
+| M00 Baseline and documentation | IN PROGRESS (commit pending) | no gameplay change; baseline tests recorded; docs authority unambiguous |
+| M01 IDs and generic ownership | NOT STARTED | classic one-tank Multiplayer and Single Player unchanged |
+| M02 Fleet state with one tank | NOT STARTED | one-tank behavior identical through fleet collections |
+| M03 Per-tank runtime and rules | NOT STARTED | all singleton simulation behavior expressed through tank collection |
+| M04 Two online Solo tanks vertical slice | NOT STARTED | two players complete a match in two solo tanks |
+| M05 Generic 1–4 player fleet lobby | NOT STARTED | valid solo-tank layouts launch |
+| M06 Multiple Split-control tanks | NOT STARTED | all valid 1–4 player compositions launch and control correctly |
+| M07 Personal kill attribution and XP | NOT STARTED | killer receives XP; no other player receives/steals it |
+| M08 Live personal upgrades | NOT STARTED | four players may select independently while battle continues |
+| M09 Tank-owned relics | NOT STARTED | different tanks can develop different relic builds |
+| M10 Tank archetypes | NOT STARTED | multiple balanced selectable tanks |
+| M11 Balance, UI, soak, release hardening | NOT STARTED | all acceptance configurations validated; final report |
+
+## Baseline audit (M00)
+
+### Repository
+
+- Remote: `https://github.com/mwl313/RecoilCrewEX.git` (verified).
+- Start branch: `main` at `0daeff0` ("fix: bump nanoid to patch high severity
+  advisory"). No prior fleet branch existed.
+- Dedicated long-horizon branch `codex/ex-fleet-expansion-long-horizon` created
+  from that main state with the pre-existing M00 documentation worktree
+  preserved (no user work discarded).
+- Protocol version: `PROTOCOL_VERSION = 21` (`src/shared/net/protocol.ts`),
+  asserted by `tests/combat05/instantTurret.test.ts`, `tests/lobby09/lobbyProtocol.test.ts`
+  and `tests/netcode/protocol.test.ts`.
+
+### Current architecture (baseline, one tank)
+
+- `src/shared/` — engine-agnostic authoritative simulation: `sim/match.ts`,
+  `sim/matchRuntime.ts`, `sim/tankKinematics.ts`, `sim/weaponSystem.ts`,
+  `sim/statResolver.ts`, `sim/stageDirector.ts`, `sim/spawnDirectorRuntime.ts`,
+  `sim/roundSystem.ts`, `sim/resultSystem.ts`, `sim/comboSystem.ts`, plus
+  progression/relic runtime under `src/shared/progression08/`.
+- `src/server/` — authoritative Node WebSocket room server (`room.ts`,
+  `index.ts`) with lobby seats (driver/gunner), ready flow, countdown,
+  reconnect, rematch.
+- `src/client/` — Three.js renderer, cameras, prediction (`predictor.ts`),
+  net (`net.ts`), HUD (`ui/`), audio, VFX, asset service.
+- Content is data-driven JSON under `content/` with generation scripts
+  (`scripts/generate-presentation-content.ts`, `generate-content-pack.ts`,
+  `generate-enemy-*-content.ts`). Generated output is committed under
+  `src/generated/`.
+- Baseline known singleton assumptions (targets for M01–M03): `MatchState.tank`,
+  `MatchState.turret`, `Room.driver`/`Room.gunner`, one `WeaponSystem`, one
+  resolver, one team progression state, one relic inventory, one horde
+  relevance center, one client tank rig.
+
+### Documentation organization (M00)
+
+- Superseded one-tank design docs, milestone reports, prompts and evidence were
+  moved to `docs/legacy/` preserving their previous relative structure.
+- `docs/UI_DESIGN_SYSTEM.md` remains active at the docs root and was NOT moved
+  to legacy. A byte-identical historical copy remains at
+  `docs/legacy/ui/UI_DESIGN_SYSTEM.md` under the legacy banner.
+- General guides that remain true (`docs/guides/*`, UI rework/workflow docs)
+  were kept ACTIVE at `docs/` paths rather than being classified as legacy.
+- `docs/README.md` recreated as the active index; `docs/legacy/README.md` is the
+  legacy archive index with the required legacy banner.
+- Broken references to moved docs paths were fixed in scripts, e2e tests,
+  READMEs and `public/assets/models/items/relic-chest/README.md`.
+- No gameplay code changed in M00. The only test changes were path updates for
+  the moved docs (color-fidelity baseline/variant manifests) and one stale
+  protocol-version assertion corrected from 20 to 21 (the authoritative code
+  and three other test files already assert 21).
+
+### Baseline test/build evidence (M00)
+
+- `npx tsc --noEmit` — PASS (exit 0).
+- `npm run build` (client + server) — PASS (exit 0).
+- `npm test` — 198/206 test files pass; 1560/1569 tests pass.
+
+#### Known pre-existing failures (reproduced on clean `main` at `0daeff0` via a
+temporary detached worktree; NOT caused by M00)
+
+| Test | Failure | Classification |
+| --- | --- | --- |
+| `tests/baselineCharacterization.test.ts` — asset manifest behavior | shipped `public/assets/manifest.json` contains 4 tank3 overrides; test expects an empty override list | PRE-EXISTING stale characterization |
+| `tests/demoRegression.test.ts` — golden fixture | stored golden fixture no longer matches current simulation output | PRE-EXISTING stale golden |
+| `tests/jumpDash.test.ts` — reconciliation replay | replay applies one edge twice (`expected 1 to be +0`) | PRE-EXISTING predictor parity failure |
+| `tests/predictor.test.ts` — replay after reconciliation | one input replayed after ack (`expected 1 to be +0`) | PRE-EXISTING predictor failure |
+| `tests/predictorNetwork.test.ts` — bounded replay | 8 predicted meters remain un-reconciled | PRE-EXISTING predictor network failure |
+| `tests/combat05/chargeScaling.test.ts` — Double Barrel | burst shells do not inherit charge payload (`expected 2, got 0`) | PRE-EXISTING combat regression |
+| `tests/monsterpack10/importer.test.ts` (2 tests) | user-local source ZIP absent at `local-imports/monsterpack09/...` | PRE-EXISTING environmental (missing asset) |
+| `tests/pickups/xpShardLifecycle.test.ts` — bounded XP state | 4 shards remain after the expiry step (`expected 0`) | PRE-EXISTING progression/xp-shard failure |
+
+These are tracked for repair in later milestones (M01/M04/M07 touch prediction
+ownership and XP, respectively). M00 intentionally made no gameplay changes, so
+they are recorded rather than fixed here. Full details are in the M00
+implementation report.
+
+## Active feature flags
+
+- None introduced. Baseline modes remain: Single Player (offline), two-player
+  classic split Multiplayer, Practice.
+
+## Active compatibility adapters/getters
+
+- None introduced in M00.
+
+## Protocol and migration status
+
+- Protocol version: 21 (baseline). No protocol change in M00.
+- Future fleet protocol changes must bump `PROTOCOL_VERSION` deliberately with
+  tests, and old clients must be rejected clearly.
+
+## Generated-content status
+
+- No content changes in M00. `npm run build` regenerated presentation/content
+  deterministically; no tracked generated files changed.
+
+## Architectural decisions made
+
+- Dedicated single long-horizon branch per the /goal override:
+  `codex/ex-fleet-expansion-long-horizon` (no per-milestone branches).
+- `docs/guides/` and `docs/ui/` rework/workflow docs remain active per the
+  master prompt's "do not blindly move all documentation" rule.
+- Baseline pre-existing failures are documented and will be repaired when the
+  owning milestone lands, not hidden or weakened.
+
+## Tests run and latest results
+
+See M00 implementation report for exact commands and results.
+
+## Browser/manual qualification performed
+
+- None in M00 (no gameplay change). Baseline smoke behavior for Single Player
+  and classic split Multiplayer is inherited from the existing e2e suites;
+  M01+ will run relevant browser qualification.
+
+## Known regressions/risks
+
+- 9 pre-existing test failures above (all reproduced at clean HEAD).
+- Legacy docs contain pre-fleet rules that are historical only.
+
+## Next exact task
+
+M01 — Generic IDs and ownership (still one tank):
+introduce `PlayerId`/`TankId`/station assignment primitives with tank ID on
+events/projectiles/inputs internally while preserving current one-tank
+behavior, then run focused tests + regression, report, and commit.
+
+## Authoritative files
+
+- Design: `docs/multiplayer-expansion/RECOILCREW_EX_FLEET_MULTIPLAYER_EXPANSION_DESIGN.md`
+- Methodology: `docs/multiplayer-expansion/CODEX_CLI_DEEPSEEK_FLASH_FLEET_EXPANSION_MASTER_PROMPT.md`
+- UI: `docs/UI_DESIGN_SYSTEM.md`
+- State: this file
+- Reports: `docs/multiplayer-expansion/implementation-reports/`

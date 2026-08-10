@@ -7,7 +7,7 @@
  * Source of truth: local-imports/monsterpack09/Ultimate monster pack - Horde Ready.zip
  * Staging:        build/monsterpack10-import/ (ignored, disposable)
  * Destination:    public/assets/models/enemies/quaternius/ (runtime GLBs)
- * Docs:           docs/monsterpack10/ (source evidence + generated native content)
+ * Docs:           docs/legacy/monsterpack10/ (source evidence + generated native content)
  */
 import { createHash } from 'node:crypto';
 import {

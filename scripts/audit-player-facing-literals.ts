@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from '
 import { join, relative } from 'node:path';
 
 const root = process.cwd();
-const output = join(root, 'docs/final-patch-batch/workstream-01-localization-settings/PLAYER_FACING_LITERAL_INVENTORY.json');
+const output = join(root, 'docs/legacy/final-patch-batch/workstream-01-localization-settings/PLAYER_FACING_LITERAL_INVENTORY.json');
 const scanRoots = [
   'content/scenes',
   'content/hud',

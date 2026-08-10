@@ -101,7 +101,7 @@ test('manual fall matrix and radius-truthful Ground Pound in Single Player', asy
       && (hooks.vfx()?.activeRingCurrentRadii.some((radius) => radius >= 11.9) ?? false);
   }, undefined, { timeout: 10_000, polling: 16 });
   await page.screenshot({
-    path: 'docs/final-patch-batch/workstream-03-landing-ground-pound/ground-pound-single-player-15m.png',
+    path: 'docs/legacy/final-patch-batch/workstream-03-landing-ground-pound/ground-pound-single-player-15m.png',
   });
 });
 
@@ -155,10 +155,10 @@ test('Driver and Gunner receive one identical authoritative Ground Pound', async
   expect(driverEvents.filter((event) => event.type === 'groundPoundImpact')).toHaveLength(1);
   expect(driverEvents.filter((event) => event.type === 'tankLanding')).toHaveLength(1);
   await driver.screenshot({
-    path: 'docs/final-patch-batch/workstream-03-landing-ground-pound/ground-pound-driver-6m.png',
+    path: 'docs/legacy/final-patch-batch/workstream-03-landing-ground-pound/ground-pound-driver-6m.png',
   });
   await gunner.screenshot({
-    path: 'docs/final-patch-batch/workstream-03-landing-ground-pound/ground-pound-gunner-6m.png',
+    path: 'docs/legacy/final-patch-batch/workstream-03-landing-ground-pound/ground-pound-gunner-6m.png',
   });
   await context.close();
 });

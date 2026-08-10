@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 
-const screenshotDir = resolve('docs/final-patch-batch/workstream-01-localization-settings/screenshots');
+const screenshotDir = resolve('docs/legacy/final-patch-batch/workstream-01-localization-settings/screenshots');
 
 async function finishAnimations(locator: import('@playwright/test').Locator): Promise<void> {
   await locator.evaluate(async (element) => {

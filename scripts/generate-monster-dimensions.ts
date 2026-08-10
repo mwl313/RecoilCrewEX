@@ -9,7 +9,7 @@ import path from 'node:path';
 import { loadContentPackFromFilesystem } from '../src/shared/content/contentLoader';
 import { readGlbNodeTranslation } from './monsterpack10/glbSummary';
 
-const catalog = JSON.parse(fs.readFileSync('docs/monsterpack10/source-manifests/monster_catalog.json', 'utf8')) as {
+const catalog = JSON.parse(fs.readFileSync('docs/legacy/monsterpack10/source-manifests/monster_catalog.json', 'utf8')) as {
   models: Array<{ slug: string; runtimeVariants: Record<string, { outputFile: string; measured: { boundsMin: number[]; boundsMax: number[] }; settings?: { sockets?: string[] } }> }>;
 };
 

@@ -179,8 +179,8 @@ test('production multiplayer agrees on run, wave, and boss presentation across t
     { client: 'driver', sample: await captureDensityEvidence('wave1', driver) },
     { client: 'gunner', sample: await captureDensityEvidence('wave1', gunner) },
   );
-  await driver.screenshot({ path: 'docs/monster-system/qualification-screenshots/mp-wave1-driver.png' });
-  await gunner.screenshot({ path: 'docs/monster-system/qualification-screenshots/mp-wave1-gunner.png' });
+  await driver.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/mp-wave1-driver.png' });
+  await gunner.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/mp-wave1-gunner.png' });
 
   // ---- Airborne arc agreement (second-pass): launch a phase fodder and
   // compare replicated + rendered Y on both clients.
@@ -242,8 +242,8 @@ test('production multiplayer agrees on run, wave, and boss presentation across t
   expect(Math.abs(airD.renderedY - airG.renderedY)).toBeLessThanOrEqual(oneSnapshotVerticalTravel);
   expect(Math.abs(airD.renderedY - airD.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(airG.renderedY - airG.y)).toBeLessThanOrEqual(1);
-  await driver.screenshot({ path: 'docs/monster-system/qualification-screenshots/mp-airborne-driver.png' });
-  await gunner.screenshot({ path: 'docs/monster-system/qualification-screenshots/mp-airborne-gunner.png' });
+  await driver.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/mp-airborne-driver.png' });
+  await gunner.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/mp-airborne-gunner.png' });
 
   // Kill wave 1 elite (qualification server test hook) -> farming resumes.
   const runForKill = runDriver as { eliteWaves: Array<Array<{ enemyId: string }>>; boss: { enemyId: string } };
@@ -338,14 +338,14 @@ test('production multiplayer agrees on run, wave, and boss presentation across t
     expect(network.outboundBuffered).toBeLessThan(1_000_000);
     expect(network.serverTickDurationMs).toBeLessThan(50);
   }
-  mkdirSync('docs/horde/qualification', { recursive: true });
+  mkdirSync('docs/legacy/horde/qualification', { recursive: true });
   writeFileSync(
-    'docs/horde/qualification/horde-density-v1-browser.json',
+    'docs/legacy/horde/qualification/horde-density-v1-browser.json',
     `${JSON.stringify({ capturedAt: new Date().toISOString(), map: 'map.urban400Prototype', samples: densityEvidence }, null, 2)}\n`,
     'utf8',
   );
-  await driver.screenshot({ path: 'docs/monster-system/qualification-screenshots/mp-boss-driver.png' });
-  await gunner.screenshot({ path: 'docs/monster-system/qualification-screenshots/mp-boss-gunner.png' });
+  await driver.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/mp-boss-driver.png' });
+  await gunner.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/mp-boss-gunner.png' });
 
   // ---- Reconnect during boss state (second-pass): the gunner drops and
   // rejoins through the compatibility gate; both clients must still see the
@@ -378,7 +378,7 @@ test('production multiplayer agrees on run, wave, and boss presentation across t
   await expect(gunner2.locator('#encounter-boss')).toBeVisible({ timeout: 30_000 });
   const bossLabelG2 = await gunner2.textContent('#encounter-boss-label');
   expect(bossLabelG2).toBe(bossLabelD);
-  await gunner2.screenshot({ path: 'docs/monster-system/qualification-screenshots/mp-boss-reconnect-gunner.png' });
+  await gunner2.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/mp-boss-reconnect-gunner.png' });
 
   // Kill the boss -> victory on both clients.
   await driver.evaluate(

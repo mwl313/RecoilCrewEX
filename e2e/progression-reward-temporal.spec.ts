@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type BrowserContext, type Page, type TestInfo } from '@playwright/test';
 
-const EVIDENCE_DIR = 'docs/progression08/evidence';
+const EVIDENCE_DIR = 'docs/legacy/progression08/evidence';
 
 test('records the full 1280x720 upgrade punch, reels, locks, and selection', async ({ browser }, testInfo) => {
   const { context, page } = await launchGame(browser, testInfo);

@@ -43,12 +43,12 @@ test('production single player completes the full monster loop and rematches cle
   await expect(page.locator('#stage-wave-timer-label')).toHaveText('TIME UNTIL NEW WAVE');
   await expect(page.locator('#stage-monster-level')).toHaveText(/^MONSTER LV 1$/);
   await expect(page.locator('#encounter-elite1')).not.toBeVisible();
-  await page.screenshot({ path: 'docs/monster-system/qualification-screenshots/sp-farming.png' });
+  await page.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/sp-farming.png' });
 
   // Wave 1: elite encounter bar appears at ~60 s.
   await expect(page.locator('#encounter-elite1')).toBeVisible({ timeout: 100_000 });
   await expect(page.locator('#encounter-elite1-label')).not.toHaveText('');
-  await page.screenshot({ path: 'docs/monster-system/qualification-screenshots/sp-wave1.png' });
+  await page.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/sp-wave1.png' });
   // The farming clock is frozen during the elite wave (bug-fix phase 4).
   await expect(page.locator('#stage-wave-countdown')).toHaveText('00:00');
   await page.waitForTimeout(3000);
@@ -95,7 +95,7 @@ test('production single player completes the full monster loop and rematches cle
     return w.__recoil.monster.enemies().some((e) => e.defId === target && e.alive);
   }, undefined, { timeout: 100_000 });
   await expect(page.locator('#encounter-elite1')).toBeVisible();
-  await page.screenshot({ path: 'docs/monster-system/qualification-screenshots/sp-wave2.png' });
+  await page.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/sp-wave2.png' });
   await page.evaluate(() => {
     const w = window as unknown as {
       __recoil: {
@@ -125,10 +125,10 @@ test('production single player completes the full monster loop and rematches cle
     undefined,
     { timeout: 100_000 },
   );
-  await page.screenshot({ path: 'docs/monster-system/qualification-screenshots/sp-boss-intro.png' });
+  await page.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/sp-boss-intro.png' });
   await expect(page.locator('#encounter-boss')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('#encounter-boss-label')).not.toHaveText('');
-  await page.screenshot({ path: 'docs/monster-system/qualification-screenshots/sp-boss.png' });
+  await page.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/sp-boss.png' });
 
   // Kill the boss -> victory.
   await page.evaluate(() => {
@@ -159,7 +159,7 @@ test('production single player completes the full monster loop and rematches cle
   });
   console.log('[sp-qualify] results state:', JSON.stringify(resultsInfo));
   await expect(page.locator('#screen-results:not(.hidden)')).toBeVisible();
-  await page.screenshot({ path: 'docs/monster-system/qualification-screenshots/sp-victory.png' });
+  await page.screenshot({ path: 'docs/legacy/monster-system/qualification-screenshots/sp-victory.png' });
 
   // Rematch: fresh match, fresh HUD, no lingering encounter bars.
   const oldMatchId = await page.evaluate(

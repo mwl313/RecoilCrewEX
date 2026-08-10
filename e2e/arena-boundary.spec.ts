@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 
-const EVIDENCE_DIR = 'docs/final-patch-batch/workstream-04-arena-boundary/screenshots';
+const EVIDENCE_DIR = 'docs/legacy/final-patch-batch/workstream-04-arena-boundary/screenshots';
 const CAPTURE_PHASE = process.env.ARENA_BOUNDARY_CAPTURE_PHASE === 'before' ? 'before' : 'after';
 
 interface BoundaryDiagnostics {

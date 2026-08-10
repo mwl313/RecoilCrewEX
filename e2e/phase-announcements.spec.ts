@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const SCREENSHOT_DIR = 'docs/final-patch-batch/workstream-05-phase-announcements/screenshots';
+const SCREENSHOT_DIR = 'docs/legacy/final-patch-batch/workstream-05-phase-announcements/screenshots';
 
 test.use({ baseURL: 'http://localhost:8096' });
 

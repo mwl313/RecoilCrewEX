@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-const SCREENSHOT_DIR = 'docs/parallel-enemy-pressure/workstream-04-reward-world-feedback/screenshots';
+const SCREENSHOT_DIR = 'docs/legacy/parallel-enemy-pressure/workstream-04-reward-world-feedback/screenshots';
 
 test('captures authoritative XP, integrity, and tank-damage world feedback', async ({ page }) => {
   await launchGame(page);

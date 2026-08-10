@@ -8,7 +8,7 @@
  *
  * Usage:
  *   npm run test:horde:benchmark
- *   npm run test:horde:benchmark -- --json=docs/quality/evidence/enemy-capacity-server.json
+ *   npm run test:horde:benchmark -- --json=docs/legacy/quality/evidence/enemy-capacity-server.json
  */
 import { performance } from 'node:perf_hooks';
 import { writeFileSync } from 'node:fs';

@@ -31,7 +31,7 @@ for (const variant of Object.values(variants.variants).filter((entry) => entry.v
 const output = path.join(root, 'docs', 'quality', 'MONSTER_COLOR_FIDELITY_BASELINE.json');
 writeFileSync(output, JSON.stringify({
   format: 1,
-  sourceArchive: 'docs/quality/Ultimate Monsters Bundle-glb.zip',
+  sourceArchive: 'docs/legacy/quality/Ultimate Monsters Bundle-glb.zip',
   note: 'Linear-space source palette measurements. Regenerate only from the verified original 45-GLB archive.',
   entries,
 }, null, 2) + '\n');
