@@ -269,12 +269,23 @@ export class TankRuntime {
     this.driverEdgesConsumed = true;
     if (t.deadT > 0) {
       t.deadT -= dt;
+      // C8: disabled/repair lifecycle state (bounded return flow).
+      this.entity.disabled = true;
+      this.entity.repairRemaining = Math.max(0, t.deadT);
       if (t.deadT <= 0) {
         if (this.ctx.rules.packId !== 'legacy' && this.ctx.rules.hordeDirector?.enforceStage === true) {
           this.hooks.onTankDestroyed();
-          return;
+          if (
+            this.ctx.state.phase === 'results' ||
+            this.ctx.state.matchFlow === 'gameOver' ||
+            this.ctx.state.matchFlow === 'clear'
+          ) {
+            return;
+          }
         }
         this.respawn();
+        this.entity.disabled = false;
+        this.entity.repairRemaining = 0;
       }
       return;
     }
@@ -405,6 +416,8 @@ export class TankRuntime {
     t.airDashReuseCapacity = t.airDashReuseRemaining;
     t.grounded = true;
     t.deadT = 0;
+    this.entity.disabled = false;
+    this.entity.repairRemaining = 0;
     t.shieldedT = this.tankCfg.tank.shieldTime;
     t.integrity = this.tankCfg.tank.maxIntegrity;
     this.resetFallTrackingFromAuthority();
