@@ -3,7 +3,9 @@
 **Project:** RecoilCrewEX  
 **Repository:** `mwl313/RecoilCrewEX` (local only; never push, never merge to main)  
 **Integration branch:** `codex/ex-fleet-expansion-long-horizon`  
+**Correction branch:** `codex/ex-fleet-correction-long-horizon`  
 **Baseline SHA:** `0daeff0a5afaf5b14e6d5575322b9a176cd8295e` (main at start)
+**Correction start SHA:** `8114a6b54bab2d22193b9551c65f540009f2adc3`
 
 This file is the durable cross-run memory for the fleet multiplayer expansion.
 Update it at the end of every milestone. The authoritative product
@@ -14,13 +16,43 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Current milestone:** M11 — Balance, qualification, hardening (COMPLETE)
+- **Status:** **CORRECTION REQUIRED** — the fleet foundation is preserved,
+  but the release-blocking ownership/authority defects in the full code audit
+  must be repaired before merge.
+- **Current phase:** C0 — Correct authority and recovery state (in progress)
 - **Substep:** none (single-step milestone)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
-- **Status:** **COMPLETE** — all milestones implemented, validated, and
-  checkpointed on `codex/ex-fleet-expansion-long-horizon`.
-- **Overall goal:** complete M00 through M11 sequentially; every milestone green,
-  checkpointed with its own local commit, before continuing.
+- **Overall goal (correction):** execute correction phases C0 through C10
+  sequentially on `codex/ex-fleet-correction-long-horizon`, with a local
+  commit and validation checkpoint after every phase. Do not merge or push.
+
+## Correction authority hierarchy
+
+1. `docs/multiplayer-expansion/RECOILCREW_EX_FLEET_CORRECTION_DESIGN.md`
+2. `docs/multiplayer-expansion/RECOILCREW_EX_FLEET_CORRECTION_IMPLEMENTATION_PLAN.md`
+3. `docs/multiplayer-expansion/RECOILCREW_EX_LONG_HORIZON_FULL_CODE_AUDIT.md`
+4. Original `RECOILCREW_EX_FLEET_MULTIPLAYER_EXPANSION_DESIGN.md`, except
+   superseded progression/ownership sections
+5. `docs/UI_DESIGN_SYSTEM.md` (active; must not move to `docs/legacy/`)
+
+The correction design supersedes every statement that makes XP, levels, or
+upgrades player-owned. Progression is tank-owned (`TankId`).
+
+## Correction phase status
+
+| Phase | Status | Exit summary |
+| --- | --- | --- |
+| C0 Correct authority and recovery state | IN PROGRESS (commit pending) | correction docs + state; no gameplay change |
+| C1 Identity fallbacks and protocol authority | NOT STARTED | invalid TankId fails safe; local acks; mandatory impulse tankId; Solo actions |
+| C2 Per-tank rules and weapon context | NOT STARTED | real per-tank resolver; WeaponFireContext; correct origin/recoil/ownership |
+| C3 Tank-owned progression | NOT STARTED | TankProgressionState; sourceTankId XP; paired Split offers; player stats only |
+| C4 Identity colors + XP shard lifecycle | NOT STARTED | stable colors; locked→neutral shards; per-instance renderer |
+| C5 Overhead triangular marker | NOT STARTED | one identity-color marker per multiplayer tank |
+| C6 Tank-local relic runtime | NOT STARTED | per-tank projector/triggers/capabilities; target-aware effects |
+| C7 Allied cannon | NOT STARTED | allied shell collision; friendlyCannon 0.5×; target shield; full knockback |
+| C8 Collision + fleet lifecycle | NOT STARTED | corrected solver; disable/repair/defeat state |
+| C9 Live rewards, horde, archetypes | NOT STARTED | tank reward flow; per-client relevance everywhere; complete archetypes |
+| C10 Qualification and release audit | NOT STARTED | full gates; classification; final report |
 
 ## Milestone status
 
@@ -31,19 +63,13 @@ the authoritative engineering methodology is
 | M02 Fleet state with one tank | COMPLETE (`b48aa9b`) | one-tank behavior identical through fleet collections |
 | M03 Per-tank runtime and rules | COMPLETE (`128bca0`) | all singleton simulation behavior expressed through tank collection |
 | M04 Two online Solo tanks vertical slice | COMPLETE (`4e7a93e`) | two players complete a match in two solo tanks |
-| M05 Generic 1–4 player fleet lobby | COMPLETE (commit pending) | valid solo-tank layouts launch |
 | M05 Generic 1–4 player fleet lobby | COMPLETE (`5732fd0`) | valid solo-tank layouts launch |
-| M06 Multiple Split-control tanks | COMPLETE (commit pending) | all valid 1–4 player compositions launch and control correctly |
 | M06 Multiple Split-control tanks | COMPLETE (`ad4c70c`) | all valid 1–4 player compositions launch and control correctly |
-| M07 Personal kill attribution and XP | COMPLETE (commit pending) | killer receives XP; no other player receives/steals it |
 | M07 Personal kill attribution and XP | COMPLETE (`ad1997d`) | killer receives XP; no other player receives/steals it |
-| M08 Live personal upgrades | COMPLETE (commit pending) | four players may select independently while battle continues |
 | M08 Live personal upgrades | COMPLETE (`000157e`) | four players may select independently while battle continues |
-| M09 Tank-owned relics | COMPLETE (commit pending) | different tanks can develop different relic builds |
 | M09 Tank-owned relics | COMPLETE (`64f457f`) | different tanks can develop different relic builds |
-| M10 Tank archetypes | COMPLETE (commit pending) | multiple balanced selectable tanks |
 | M10 Tank archetypes | COMPLETE (`8de50b7`) | multiple balanced selectable tanks |
-| M11 Balance, UI, soak, release hardening | COMPLETE (commit pending) | all acceptance configurations validated; final report |
+| M11 Balance, UI, soak, release hardening | COMPLETE (`8114a6b`) | all acceptance configurations validated; final report |
 
 ## Baseline audit (M00)
 
