@@ -435,7 +435,6 @@ export class ProgressionSystem {
         gunnerOffer: gunnerCards,
         resolved: false,
       };
-      s.matchFlow = 'upgradeSelection';
     }
     return true;
   }
@@ -547,7 +546,6 @@ export class ProgressionSystem {
     // Clear the primary mirror.
     if (s.fleet.players[0]?.assignment.tankId === entity.id) {
       s.teamProgression.activeSelection = null;
-      s.matchFlow = 'playing';
     }
     this.advanceProgressionFlow(nowMs);
   }
@@ -657,6 +655,7 @@ export class ProgressionSystem {
     const s = this.ctx.state;
     if (!this.isEnabled) return false;
     if (this.checkTankSelectionTimeouts(nowMs)) return true;
+    if (this.checkTankRelicRevealTimeouts(nowMs)) return true;
     if (s.matchFlow === 'clear' || s.matchFlow === 'gameOver' || s.phase === 'results') {
       this.captureTerminalChestTelemetry();
       // Terminal wins: cancel unshown presentation and queued reveals; a
@@ -665,12 +664,13 @@ export class ProgressionSystem {
       s.teamProgression.pendingRelicResults = [];
       return false;
     }
-    if (s.matchFlow === 'relicOpening') {
-      const chest = s.chests
-        .filter((candidate) => candidate.lifecycle === 'opening')
-        .sort((a, b) => a.id - b.id)[0];
-      if (!chest || nowMs < (chest.fullyOpenAtWallMs ?? Number.POSITIVE_INFINITY)) return false;
-      return this.resolveChestOffer(chest, nowMs) !== null;
+    // F3: opening chests resolve by their own lifecycle/deadline; the shared
+    // match flow never represents a reward.
+    const openingChest = s.chests
+      .filter((candidate) => candidate.lifecycle === 'opening')
+      .sort((a, b) => a.id - b.id)[0];
+    if (openingChest && nowMs >= (openingChest.fullyOpenAtWallMs ?? Number.POSITIVE_INFINITY)) {
+      return this.resolveChestOffer(openingChest, nowMs) !== null;
     }
     const active = s.teamProgression.activeSelection;
     if (!active || active.resolved) return false;
@@ -686,6 +686,48 @@ export class ProgressionSystem {
       return false;
     }
     return false;
+  }
+
+  /** F3: bounded per-tank relic reveals auto-dismiss by their deadline. */
+  private checkTankRelicRevealTimeouts(nowMs: number): boolean {
+    const s = this.ctx.state;
+    let resolvedAny = false;
+    for (const entity of s.fleet.tanks) {
+      const reveal = entity.progression.activeRelicReveal;
+      if (!reveal || reveal.dismissed) continue;
+      if (nowMs < reveal.autoDismissAtWallMs) continue;
+      this.dismissTankRelicReveal(entity.id, nowMs);
+      resolvedAny = true;
+    }
+    return resolvedAny;
+  }
+
+  /** F3: authoritative reveal dismissal (auto or optional after minimum). */
+  private dismissTankRelicReveal(tankId: TankId, nowMs: number): void {
+    const s = this.ctx.state;
+    const entity = s.fleet.tanks.find((t) => t.id === tankId);
+    const reveal = entity?.progression.activeRelicReveal;
+    if (!entity || !reveal || reveal.dismissed) return;
+    reveal.dismissed = true;
+    entity.progression.activeRelicReveal = null;
+    const chest =
+      reveal.chestId === undefined
+        ? undefined
+        : s.chests.find((candidate) => candidate.id === reveal.chestId);
+    if (chest && (chest.lifecycle === 'revealing' || chest.lifecycle === 'opening')) {
+      chest.lifecycle = 'open';
+      chest.fullyOpenStartedAtGameTime = s.time;
+    }
+    this.ctx.eventBus.emit('progressionEvent', {
+      type: 'relicRevealResolved',
+      acquisitionSequence: reveal.result.acquisitionSequence,
+      relicId: reveal.result.relicId,
+      tankId,
+    });
+    if (s.fleet.tanks[0]?.id === tankId) {
+      s.teamProgression.activeSelection = null;
+    }
+    this.advanceProgressionFlow(nowMs);
   }
 
   private resolveLevelUp(): void {
@@ -754,7 +796,6 @@ export class ProgressionSystem {
     const active = s.teamProgression.activeSelection;
     if (active && !active.resolved) return;
     s.teamProgression.activeSelection = null;
-    s.matchFlow = 'playing';
     if (s.teamProgression.pendingRelicResults.length > 0) {
       const next = s.teamProgression.pendingRelicResults.shift()!;
       this.beginRelicReveal(next, nowMs, undefined, undefined);
@@ -912,7 +953,6 @@ export class ProgressionSystem {
     if (s.chests.some((c) => c.lifecycle === 'opening' || c.lifecycle === 'revealing')) {
       return null;
     }
-    if (s.teamProgression.activeSelection && !s.teamProgression.activeSelection.resolved) return null;
     const claimant = tankId ?? s.fleet.tanks[0]?.id ?? 0;
     return this.claimChest(chest, nowMs, claimant);
   }
@@ -962,7 +1002,6 @@ export class ProgressionSystem {
     chest.lifecycle = 'opening';
     chest.openingStartedAtWallMs = nowMs;
     chest.fullyOpenAtWallMs = nowMs + (this.chestPolicy?.openAnimationSeconds ?? 0.65) * 1000;
-    s.matchFlow = 'relicOpening';
     this.ctx.startRewardGuard?.(tankId, 'relic');
     this.telemetry.chestsClaimed++;
     this.telemetry.relicRarityResolutions.push({
@@ -1052,7 +1091,7 @@ export class ProgressionSystem {
     return roll;
   }
 
-  /** Start the authoritative shared relic reveal (result is already fixed). */
+  /** F3: start a per-tank passive relic reveal (never changes match flow). */
   private beginRelicReveal(
     result: RelicRollResult,
     nowMs: number,
@@ -1061,30 +1100,55 @@ export class ProgressionSystem {
   ): void {
     const s = this.ctx.state;
     if (chest) chest.lifecycle = 'revealing';
-    s.teamProgression.activeSelection = {
-      offerId: `reveal-${result.acquisitionSequence}`,
-      kind: 'relic',
-      level: s.teamProgression.level,
-      revealStartedAtWallMs: nowMs,
-      continueAllowedAtWallMs: nowMs + (this.chestPolicy?.relicRevealMinimumSkipSeconds ?? 0.35) * 1000,
-      singlePlayerRelicAcknowledged: false,
-      driverRelicAcknowledged: false,
-      gunnerRelicAcknowledged: false,
-      chestId: chest?.id,
-      relicOffer: offer,
-      relicResult: result,
-      resolved: false,
-      applied: true,
-    };
-    s.matchFlow = 'relicSelection';
+    const tankId = result.tankId ?? s.fleet.tanks[0]?.id ?? 0;
+    const entity = s.fleet.tanks.find((t) => t.id === tankId);
+    if (entity) {
+      entity.progression.activeRelicReveal = {
+        tankId,
+        result,
+        startedAtWallMs: nowMs,
+        minimumDismissAtWallMs:
+          nowMs +
+          (this.chestPolicy?.relicRevealMinimumDisplaySeconds ?? 0.75) * 1000,
+        autoDismissAtWallMs:
+          nowMs +
+          (this.chestPolicy?.relicRevealAutoDismissSeconds ?? 3.0) * 1000,
+        dismissed: false,
+        ...(chest ? { chestId: chest.id } : {}),
+      };
+    }
+    // F3 legacy presentation mirror: the primary tank's reveal is mirrored
+    // into the team selection adapter; the shared match flow never changes.
+    if (s.fleet.tanks[0]?.id === tankId) {
+      s.teamProgression.activeSelection = {
+        offerId: `reveal-${result.acquisitionSequence}`,
+        kind: 'relic',
+        level: s.teamProgression.level,
+        revealStartedAtWallMs: nowMs,
+        continueAllowedAtWallMs: nowMs + (this.chestPolicy?.relicRevealMinimumDisplaySeconds ?? 0.75) * 1000,
+        singlePlayerRelicAcknowledged: false,
+        driverRelicAcknowledged: false,
+        gunnerRelicAcknowledged: false,
+        chestId: chest?.id,
+        relicOffer: offer,
+        relicResult: result,
+        resolved: false,
+        applied: true,
+      };
+    }
     this.ctx.eventBus.emit('progressionEvent', {
       type: 'relicRevealStarted',
       acquisitionSequence: result.acquisitionSequence,
       relicId: result.relicId,
+      tankId,
     });
   }
 
-  /** Idempotent acknowledgement of the predetermined active relic result. */
+  /**
+   * F3 legacy adapter: optional dismissal after the minimum display time.
+   * Role gating is gone; the reveal auto-dismisses authoritatively and no
+   * acknowledgement is required.
+   */
   acknowledgeProgressionRelic(
     role: SelectionRole,
     acquisitionSequence: number,
@@ -1092,28 +1156,28 @@ export class ProgressionSystem {
     nowMs: number,
   ): { accepted: boolean; reason?: string; waitingFor?: SelectionRole[] } {
     if (!this.isEnabled) return { accepted: false, reason: 'disabled' };
-    const active = this.ctx.state.teamProgression.activeSelection;
-    if (!active || active.kind !== 'relic') return { accepted: false, reason: 'no_active_reveal' };
-    if (active.resolved) return { accepted: false, reason: 'already_resolved' };
-    if (active.relicResult?.acquisitionSequence !== acquisitionSequence) {
+    void role;
+    void requiredRoles;
+    const primary = this.ctx.state.fleet.tanks[0];
+    const reveal = primary?.progression.activeRelicReveal;
+    if (!primary || !reveal || reveal.dismissed) {
+      return { accepted: false, reason: 'no_active_reveal' };
+    }
+    if (reveal.result.acquisitionSequence !== acquisitionSequence) {
       return { accepted: false, reason: 'sequence_mismatch' };
     }
-    if (nowMs < (active.continueAllowedAtWallMs ?? 0)) {
+    if (nowMs < reveal.minimumDismissAtWallMs) {
       return { accepted: false, reason: 'minimum_delay' };
     }
-    setRelicAcknowledged(active, role);
-    const required = [...new Set(requiredRoles)];
-    const waitingFor = required.filter((requiredRole) => !isRelicAcknowledged(active, requiredRole));
-    if (waitingFor.length > 0) return { accepted: true, waitingFor };
-    return this.resolveRelicReveal(nowMs) ? { accepted: true } : { accepted: false, reason: 'terminal' };
+    this.dismissTankRelicReveal(primary.id, nowMs);
+    return { accepted: true };
   }
 
   refreshRelicAcknowledgementGate(requiredRoles: SelectionRole[], nowMs: number): boolean {
-    const active = this.ctx.state.teamProgression.activeSelection;
-    if (!active || active.kind !== 'relic' || active.resolved) return false;
-    const required = [...new Set(requiredRoles)];
-    if (required.length === 0 || required.some((role) => !isRelicAcknowledged(active, role))) return false;
-    return this.resolveRelicReveal(nowMs);
+    // F3: the reveal is passive; no connected-player gate is required.
+    void requiredRoles;
+    void nowMs;
+    return false;
   }
 
   /** Backwards-compatible Single Player/test facade. */

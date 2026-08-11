@@ -35,6 +35,7 @@ import type {
   LobbyPlayerInternal,
   LobbyRoleSwapView,
 } from '../shared/lobby/lobbyTypes';
+import type { ProgressionSelectionState } from '../shared/progression/progressionTypes';
 import { LOBBY_CHAT_BURST, LOBBY_CHAT_MAX_MESSAGES, LOBBY_CHAT_REFILL_SECONDS, LOBBY_COUNTDOWN_SECONDS, LOBBY_MAX_PLAYERS } from '../shared/lobby/lobbyTypes';
 import { computeStartEligibility } from '../shared/lobby/lobbyEligibility';
 import { isCrewSeat, seatConflict, validateChatText } from '../shared/lobby/lobbyValidation';
@@ -1266,6 +1267,7 @@ export class RoomManager {
         this.send(client, {
           ...base,
           localOffer: playerState?.progression.activeUpgradeSelection ?? null,
+          localRelicReveal: this.localRelicRevealFor(room, client),
           movement: clientTankRules?.movementBlock(),
           localAck,
           state: {
@@ -1314,8 +1316,36 @@ export class RoomManager {
               room.match.opState.perTankImpulseSeq.get(client.tankId) ?? 0,
           }
         : undefined;
-      this.send(client, { ...msg, localAck });
+      this.send(client, {
+        ...msg,
+        localRelicReveal: this.localRelicRevealFor(room, client),
+        localAck,
+      });
     }
+  }
+
+  /** F3: per-client passive relic reveal derived from the assigned tank. */
+  private localRelicRevealFor(
+    room: Room,
+    client: Client,
+  ): ProgressionSelectionState | null {
+    const entity = room.match?.state.fleet.tanks.find((t) => t.id === client.tankId);
+    const reveal = entity?.progression.activeRelicReveal;
+    if (!reveal || reveal.dismissed) return null;
+    return {
+      offerId: `reveal-${reveal.result.acquisitionSequence}`,
+      kind: 'relic',
+      level: entity.progression.level,
+      revealStartedAtWallMs: reveal.startedAtWallMs,
+      continueAllowedAtWallMs: reveal.minimumDismissAtWallMs,
+      singlePlayerRelicAcknowledged: false,
+      driverRelicAcknowledged: false,
+      gunnerRelicAcknowledged: false,
+      chestId: reveal.chestId,
+      relicResult: reveal.result,
+      resolved: false,
+      applied: true,
+    };
   }
 
   private broadcastImpulse(room: Room, impulse: TankImpulseWire): void {

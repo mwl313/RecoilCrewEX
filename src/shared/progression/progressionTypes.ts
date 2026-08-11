@@ -85,6 +85,20 @@ export interface TankLevelUpTransaction {
   resolved: boolean;
 }
 
+/**
+ * F3: bounded passive relic reveal owned by one tank. No acknowledgement is
+ * required for authority; the reveal auto-dismisses by `autoDismissAtWallMs`.
+ */
+export interface TankRelicRevealState {
+  tankId: number;
+  result: RelicRollResult;
+  startedAtWallMs: number;
+  minimumDismissAtWallMs: number;
+  autoDismissAtWallMs: number;
+  dismissed: boolean;
+  chestId?: number;
+}
+
 export interface ProgressionSelectionState {
   offerId: string;
   kind: 'upgrade' | 'relic';

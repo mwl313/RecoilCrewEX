@@ -61,7 +61,8 @@ describe('unified XP grant routing (progression08 hardening)', () => {
     killEnemy(m, leader.id, 'cannon');
     expect(personal(m).totalXpCollected).toBeGreaterThan(before);
     expect(m.state.teamProgression.pendingLevelUps).toBe(0); // live offer consumed it
-    expect(m.state.matchFlow).toBe('upgradeSelection');
+    expect(m.state.matchFlow).toBe('playing'); // F3: rewards never change match flow
+    expect(m.state.fleet.tanks[0].progression.activeLevelUp).not.toBeNull();
     expect(m.state.teamProgression.activeSelection?.kind).toBe('upgrade');
     expect(m.systems.progression.telemetry.xpCollectedPerMinute).toBeGreaterThan(0);
     resolveAllOffers(m);
@@ -85,7 +86,8 @@ describe('unified XP grant routing (progression08 hardening)', () => {
     // elite 40 × single-player multiplier 2 = 80 XP → crosses 20 and 45.
     expect(personal(m).pendingLevelUps).toBe(1); // one consumed by the offer
     expect(m.state.teamProgression.pendingLevelUps).toBe(0);
-    expect(m.state.matchFlow).toBe('upgradeSelection');
+    expect(m.state.matchFlow).toBe('playing'); // F3
+    expect(m.state.fleet.tanks[0].progression.activeLevelUp).not.toBeNull();
     resolveAllOffers(m);
     expect(m.state.teamProgression.pendingLevelUps).toBe(0);
     expect(m.state.matchFlow).toBe('playing');

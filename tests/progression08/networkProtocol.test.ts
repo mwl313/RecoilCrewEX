@@ -23,7 +23,8 @@ describe('progression network protocol (progression08)', () => {
     const m = makeMatch();
     m.systems.progression.addXp(20);
     const serialized = JSON.parse(JSON.stringify(m.state));
-    expect(serialized.matchFlow).toBe('upgradeSelection');
+    expect(serialized.matchFlow).toBe('playing'); // F3: rewards never change match flow
+    expect(serialized.fleet.tanks[0].progression.activeLevelUp).not.toBeNull();
     expect(serialized.teamProgression.activeSelection.offerId).toBeTruthy();
     expect(serialized.teamProgression.activeSelection.driverSelection).toBeUndefined();
     expect(serialized.teamProgression.relicStacks).toEqual({});

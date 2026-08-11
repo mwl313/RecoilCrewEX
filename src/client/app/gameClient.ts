@@ -100,6 +100,8 @@ export class GameClient {
   private playerId = '';
   private station: TankStation | null = null;
   private localOffer: ProgressionSelectionState | null = null;
+  /** F3: per-tank relic reveal from the server (never blocks gameplay). */
+  private localRelicReveal: ProgressionSelectionState | null = null;
   private readonly remoteTankRigs = new Map<TankId, TankRig>();
   session: GameSessionContext = MULTIPLAYER_SESSION;
   time = 0;
@@ -856,6 +858,7 @@ export class GameClient {
     movement?: unknown;
     sectors?: AggregateSectorRecord[];
     localOffer?: PlayerUpgradeSelection | null;
+    localRelicReveal?: ProgressionSelectionState | null;
     localAck?: LocalAckBlock;
   }): void {
     this.latestSectors = msg.sectors ?? [];
@@ -870,6 +873,7 @@ export class GameClient {
           resolved: msg.localOffer.resolved,
         }
       : null;
+    this.localRelicReveal = msg.localRelicReveal ?? null;
     this.presenter.setSnapshot(msg as never);
   }
 
@@ -1634,11 +1638,11 @@ export class GameClient {
     }
   }
 
-  /** Acknowledge the shared relic reveal (idempotent per connected player). */
+  /** F3: optional dismissal of the passive per-tank relic reveal. */
   acknowledgeRelicPresentation(): void {
     const latest = this.presenter.latest;
-    const selection = latest?.teamProgression.activeSelection;
-    if (!selection || selection.kind !== 'relic' || latest?.matchFlow !== 'relicSelection') return;
+    const selection = this.localRelicReveal ?? latest?.teamProgression.activeSelection ?? null;
+    if (!selection || selection.kind !== 'relic') return;
     const acquisitionSequence = selection.relicResult?.acquisitionSequence ?? 0;
     if (this.session.kind === 'singlePlayer' && this.singlePlayerMatch) {
       const result = this.singlePlayerMatch.acknowledgeProgressionRelic(
@@ -1659,33 +1663,21 @@ export class GameClient {
   }
 
   private syncProgressionInputContext(): void {
-    const latest = this.presenter.latest;
-    const selection = latest?.teamProgression.activeSelection;
-    const previousActive = this.progressionInput.active();
-    if (latest?.matchFlow === 'relicOpening') {
-      const chest = latest.chests.find((entry) => entry.lifecycle === 'opening');
-      this.progressionInput.sync('relic', `opening:${chest?.id ?? 'unknown'}`);
-      // Opening has no UI action; discard click/Space edges so they cannot
-      // skip the newly-created reveal on the following frame.
-      this.input.consumeProgressionInput();
-    } else if (latest?.matchFlow === 'relicSelection' && selection?.kind === 'relic') {
-      this.progressionInput.sync('relic', String(selection.relicResult?.acquisitionSequence ?? selection.offerId));
-    } else {
-      this.progressionInput.sync('none');
-    }
-    if (!previousActive && this.progressionInput.active()) {
-      this.mgDown = false;
-      this.secondaryDown = false;
-      this.cancelLocalCharge();
-      this.input.clearDriverEdges();
-    }
+    // F3: rewards are layered; the InputManager stays in the gameplay
+    // context and reward keys are read without clearing held gameplay state.
+    this.progressionInput.sync('none');
   }
 
   private updateProgressionOverlay(): void {
     const latest = this.presenter.latest;
     if (!latest || !this.progressionOverlay) return;
     const role = this.session.kind === 'singlePlayer' ? 'single' : this.role;
-    this.progressionOverlay.update(latest, role, Date.now(), this.localOffer ?? undefined);
+    this.progressionOverlay.update(
+      latest,
+      role,
+      Date.now(),
+      this.localRelicReveal ?? this.localOffer ?? undefined,
+    );
     this.progressionOverlay.handleInput(this.input.consumeProgressionInput());
     let debug = '';
     try {

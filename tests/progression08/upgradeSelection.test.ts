@@ -5,7 +5,8 @@ describe('authoritative live upgrade selection (M08 no pause)', () => {
   it('gameplay continues during selection and resolves after single selection', () => {
     const m = makeMatch();
     m.systems.progression.addXp(20);
-    expect(m.state.matchFlow).toBe('upgradeSelection');
+    expect(m.state.matchFlow).toBe('playing'); // F3: shared flow stays playing
+    expect(m.state.fleet.tanks[0].progression.activeLevelUp).not.toBeNull();
     const timeAtStart = m.state.time;
     step(m, 30);
     expect(m.state.time).toBeGreaterThan(timeAtStart);

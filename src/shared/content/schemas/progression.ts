@@ -390,6 +390,10 @@ export const relicChestSpawnPolicySchema = z
     openAnimationSeconds: positiveNumber,
     relicRevealSeconds: positiveNumber,
     relicRevealMinimumSkipSeconds: nonNegativeNumber,
+    /** F3: minimum readable reveal before optional dismissal (seconds). */
+    relicRevealMinimumDisplaySeconds: positiveNumber.optional(),
+    /** F3: authoritative auto-dismiss deadline (seconds). */
+    relicRevealAutoDismissSeconds: positiveNumber.optional(),
     minimumFullyOpenLifetimeSeconds: nonNegativeNumber,
     despawnAnimationSeconds: positiveNumber,
   })

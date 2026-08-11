@@ -61,6 +61,9 @@ export class ProgressionOverlay {
     const candidate = localOffer ?? state.teamProgression.activeSelection;
     if (!candidate || candidate.resolved) return null;
     if (candidate.kind === 'upgrade') return candidate;
+    // F3: per-tank relic reveals from the client's local offer are always
+    // shown; legacy team-mirror relic entries keep the old flow gate.
+    if (candidate === localOffer) return candidate;
     return state.matchFlow === 'relicSelection' ? candidate : null;
   }
 
@@ -134,7 +137,7 @@ export class ProgressionOverlay {
   }
 
   handleInput(input: ProgressionInputFrame): void {
-    const active = this.latestState?.teamProgression.activeSelection;
+    const active = this.latestLocalOffer ?? this.latestState?.teamProgression.activeSelection;
     if (!active || active.resolved) return;
     if (active.kind === 'upgrade') {
       let confirm = false;
@@ -173,7 +176,7 @@ export class ProgressionOverlay {
 
   private chooseUpgrade(index: number): void {
     if (this.localSelectionSent) return;
-    const active = this.latestState?.teamProgression.activeSelection;
+    const active = this.latestLocalOffer ?? this.latestState?.teamProgression.activeSelection;
     if (!active || active.kind !== 'upgrade') return;
     this.localSelectionSent = true;
     this.exitUntilMs = this.nowMs + 280;
@@ -187,7 +190,7 @@ export class ProgressionOverlay {
   }
 
   private continueRelic(): void {
-    const active = this.latestState?.teamProgression.activeSelection;
+    const active = this.latestLocalOffer ?? this.latestState?.teamProgression.activeSelection;
     if (!active || active.kind !== 'relic' || this.localRelicAckSent) return;
     if (!this.timeline.continueArmed) {
       if (!this.timeline.finalVisible && this.director.fastForwardRelic(this.nowMs)) {

@@ -29,6 +29,8 @@
   "openAnimationSeconds": 0.4,
   "relicRevealSeconds": 2,
   "relicRevealMinimumSkipSeconds": 0.35,
+  "relicRevealMinimumDisplaySeconds": 0.75,
+  "relicRevealAutoDismissSeconds": 3.0,
   "minimumFullyOpenLifetimeSeconds": 2,
   "despawnAnimationSeconds": 0.45
 }

@@ -11,7 +11,8 @@ describe('tank experience and queued level-ups (C3)', () => {
     expect(tank(m).level).toBe(2);
     expect(tank(m).pendingLevelUps).toBe(0); // consumed by the live transaction
     expect(tank(m).xpForNextLevel).toBe(45);
-    expect(m.state.matchFlow).toBe('upgradeSelection');
+    expect(m.state.matchFlow).toBe('playing'); // F3
+    expect(m.state.fleet.tanks[0].progression.activeLevelUp).not.toBeNull();
     resolveAllOffers(m);
     expect(tank(m).pendingLevelUps).toBe(0);
     expect(m.state.matchFlow).toBe('playing');

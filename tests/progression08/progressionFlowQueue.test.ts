@@ -13,7 +13,8 @@ describe('serialized progression reward flow', () => {
     expect(m.openProgressionChest(second.id, 1_001)).toBeNull();
     m.checkProgressionTimeout(1_651);
     completeRelicReveal(m);
-    expect(m.state.matchFlow).toBe('upgradeSelection');
+    expect(m.state.matchFlow).toBe('playing'); // F3
+    expect(m.state.fleet.tanks[0].progression.activeLevelUp).not.toBeNull();
     resolveAllOffers(m);
     expect(m.state.matchFlow).toBe('playing');
   });

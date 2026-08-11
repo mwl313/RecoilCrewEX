@@ -239,7 +239,8 @@ describe('relic chest world integration', () => {
     lower.lifecycle = 'spawning';
     higher.lifecycle = 'closed';
     match.systems.progression.step(0.01);
-    expect(match.state.matchFlow).toBe('relicOpening');
+    expect(match.state.matchFlow).toBe('playing'); // F3
+    expect(match.state.chests.some((c) => c.lifecycle === 'opening')).toBe(true);
     expect(higher.lifecycle).toBe('opening');
     expect(lower.rewardOffer).toBeUndefined();
 
@@ -294,7 +295,8 @@ describe('relic chest world integration', () => {
     chest.y = match.state.tank.y;
     match.systems.progression.step(0.01);
 
-    expect(match.state.matchFlow).toBe('relicOpening');
+    expect(match.state.matchFlow).toBe('playing'); // F3
+    expect(match.state.chests.some((c) => c.lifecycle === 'opening')).toBe(true);
     expect(chest.lifecycle).toBe('opening');
   });
 

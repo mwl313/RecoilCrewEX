@@ -108,7 +108,9 @@ describe('live tank upgrades (C3)', () => {
   it('classic single-player offer flow still works through the mirror', () => {
     const m = new Match('m08-single', 'none', pack, world, 'mode.mainStage');
     m.runtime.systems.progression.addXp(20);
-    expect(m.state.matchFlow).toBe('upgradeSelection');
+    // F3: the shared match flow never becomes a reward state.
+    expect(m.state.matchFlow).toBe('playing');
+    expect(m.state.fleet.tanks[0].progression.activeLevelUp).not.toBeNull();
     expect(m.state.teamProgression.activeSelection?.kind).toBe('upgrade');
     const offer = m.state.teamProgression.activeSelection!;
     const result = m.submitProgressionSelection('single', offer.offerId, 0);

@@ -9,13 +9,14 @@ describe('authoritative relic chest opening and reveal flow', () => {
     expect(offer.candidates).toHaveLength(1);
     expect(offer.selectionMode).toBe('automaticSingle');
     expect(offer.selectedIndex).toBe(0);
-    expect(m.state.matchFlow).toBe('relicOpening');
+    expect(m.state.matchFlow).toBe('playing'); // F3: rewards never change match flow
     expect(chest.lifecycle).toBe('opening');
     expect(m.state.teamProgression.relicStacks).toEqual({});
     expect(m.checkProgressionTimeout(1_399)).toBe(false);
     expect(m.checkProgressionTimeout(1_401)).toBe(true);
     expect(chest.lifecycle).toBe('revealing');
-    expect(m.state.matchFlow).toBe('relicSelection');
+    expect(m.state.matchFlow).toBe('playing'); // F3
+    expect(m.state.fleet.tanks[0].progression.activeRelicReveal).not.toBeNull();
     const result = m.state.teamProgression.lastRelicResult!;
     expect(m.state.teamProgression.relicStacks[result.relicId]).toBe(1);
     expect(m.checkProgressionTimeout(1_800)).toBe(false);
@@ -49,16 +50,19 @@ describe('authoritative relic chest opening and reveal flow', () => {
     expect(m.state.teamProgression.relicStacks[result.relicId]).toBe(1);
   });
 
-  it('has no normal relic countdown or automatic resolution', () => {
+  it('auto-dismisses the passive reveal by the bounded deadline', () => {
     const m = makeMatch('mode.singlePlayerScoreAttack', 'reveal-timeout');
     const chest = m.systems.progression.spawnChest('mapStart', 3, 3);
     revealChest(m, chest, 1_000);
     const active = m.state.teamProgression.activeSelection!;
     expect(active.expiresAtWallMs).toBeUndefined();
     expect(active.revealStartedAtWallMs).toBe(1_401);
-    expect(m.checkProgressionTimeout(999_999)).toBe(false);
-    expect(m.state.matchFlow).toBe('relicSelection');
+    expect(m.checkProgressionTimeout(1_500)).toBe(false);
     expect(chest.lifecycle).toBe('revealing');
+    expect(m.checkProgressionTimeout(1_401 + 3_001)).toBe(true);
+    expect(m.state.fleet.tanks[0].progression.activeRelicReveal).toBeNull();
+    expect(chest.lifecycle).toBe('open');
+    expect(m.state.matchFlow).toBe('playing');
   });
 
   it('serializes opening/revealing offers for reconnect without rerolling', () => {
@@ -72,31 +76,28 @@ describe('authoritative relic chest opening and reveal flow', () => {
     const firstResult = { ...m.state.teamProgression.lastRelicResult! };
     const revealingSnapshot = JSON.parse(JSON.stringify(m.state));
     expect(revealingSnapshot.chests.find((entry: { id: number }) => entry.id === chest.id).lifecycle).toBe('revealing');
-    m.checkProgressionTimeout(50_700);
+    m.checkProgressionTimeout(5_401 + 3_001);
     expect(m.state.teamProgression.lastRelicResult).toEqual(firstResult);
+    expect(chest.lifecycle).toBe('open');
   });
 
-  it('waits for every currently required Multiplayer acknowledgement', () => {
+  it('single optional acknowledgement after the minimum dismisses (no role gate)', () => {
     const m = makeMatch('mode.singlePlayerScoreAttack', 'reveal-multi-ack');
     const chest = m.systems.progression.spawnChest('mapStart', 3, 3);
     const result = revealChest(m, chest, 1_000);
     const allowed = m.state.teamProgression.activeSelection!.continueAllowedAtWallMs! + 1;
     const first = m.acknowledgeProgressionRelic('driver', result.acquisitionSequence, ['driver', 'gunner'], allowed);
-    expect(first).toEqual({ accepted: true, waitingFor: ['gunner'] });
-    expect(m.state.matchFlow).toBe('relicSelection');
-    expect(m.state.teamProgression.activeSelection?.driverRelicAcknowledged).toBe(true);
-    const second = m.acknowledgeProgressionRelic('gunner', result.acquisitionSequence, ['driver', 'gunner'], allowed + 1);
-    expect(second.accepted).toBe(true);
+    expect(first.accepted).toBe(true);
     expect(m.state.matchFlow).toBe('playing');
+    expect(chest.lifecycle).toBe('open');
   });
 
-  it('drops disconnected peers from the acknowledgement gate', () => {
+  it('no connected-player gate is required for the passive reveal', () => {
     const m = makeMatch('mode.singlePlayerScoreAttack', 'reveal-disconnect-gate');
     const chest = m.systems.progression.spawnChest('mapStart', 3, 3);
-    const result = revealChest(m, chest, 1_000);
-    const allowed = m.state.teamProgression.activeSelection!.continueAllowedAtWallMs! + 1;
-    m.acknowledgeProgressionRelic('driver', result.acquisitionSequence, ['driver', 'gunner'], allowed);
-    expect(m.refreshProgressionRelicGate(['driver'], allowed + 1)).toBe(true);
+    revealChest(m, chest, 1_000);
+    expect(m.refreshProgressionRelicGate(['driver'], 99_999)).toBe(false);
+    expect(m.state.fleet.tanks[0].progression.activeRelicReveal).not.toBeNull();
     expect(m.state.matchFlow).toBe('playing');
   });
 

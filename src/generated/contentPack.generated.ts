@@ -5,11 +5,11 @@
  * Format: plain data + a browser-safe ContentPack builder (no fs, no node crypto).
  */
 export const GENERATED_CONTENT_PACK_FORMAT = 1;
-export const CONTENT_PACK_SOURCE_HASH = '28da575ae95660a06d8ec3fc93b6afae6e7fb9335bf6b6b352d1c566822c7f53';
+export const CONTENT_PACK_SOURCE_HASH = 'e9c45ec6f97d1b459e592f2186ad71e66d9a53cf8f222b5a569e315bf6b4faef';
 export const CONTENT_PACK_ID = 'demo';
 export const CONTENT_PACK_VERSION = '1.0.0';
 export const CONTENT_PACK_MODE_ID = 'mode.demoScoreAttack';
-export const CONTENT_PACK_HASH = 'ba233e85d75aedac321a37c7b3fe84c381d4689b804f14c896259bee3640e966';
+export const CONTENT_PACK_HASH = 'f67e505f174b8dc114154992dd9cc4f86c36261c9d12b4c879026b36493cd6f0';
 
 import { ContentPack, CONTENT_CATEGORIES, type CategoryRegistries } from '../shared/content/contentPack';
 import { DefinitionRegistry, type ContentDefinition } from '../shared/content/definitionRegistry';
@@ -269,7 +269,7 @@ const DEFINITIONS: Record<string, Array<{ id: string; definition: unknown }>> = 
     { id: "progression.mainStage", definition: {"id":"progression.mainStage","label":"Main Stage Progression","description":"Shared gameplay progression for both modes. XP values and curve are prototype tuning.","behaviors":[],"levelCurveId":"levelCurve.mainStagePrototype","xpPickupDefinitionId":"xpPickup.default","upgradeRarityTableId":"rarity.upgrade.default","upgradeFirstExperienceRuleId":"firstExperience.levelUp.first","treasureRarityTableId":"rarity.treasure.default","firstTreasureRuleId":"firstExperience.treasure.first","relicPoolId":"relicPool.main","multiplayerPolicyId":"progressionMode.multiplayer","singlePlayerPolicyId":"progressionMode.singlePlayer","relicChestSpawnPolicyId":"relicChestSpawn.mainStage","enemyXpRewards":{"ambient":1,"wave":2,"elite":40,"boss":150}} },
   ],
   "relicChestSpawnPolicies": [
-    { id: "relicChestSpawn.mainStage", definition: {"id":"relicChestSpawn.mainStage","label":"Main Stage Relic Chest Spawning","description":"Authoritative map, enemy-drop, lifecycle, and reveal tuning for relic chests.","behaviors":[],"initialMapChestCount":10,"initialDiscoveryChest":{"enabled":true,"minimumDistanceFromTankSpawn":25,"maximumDistanceFromTankSpawn":55},"initialMinimumChestSpacing":28,"periodic":{"enabled":true,"intervalSeconds":20,"intervalJitterSeconds":4,"minimumDistanceFromCurrentTank":35,"maximumActiveMapChests":14,"maximumMapChestsSpawnedPerMatch":20},"enemyDropRates":{"ambient":0.01,"wave":0.02,"elite":0.08,"boss":0,"leaderGuaranteed":true},"spawnAnimationSeconds":0.5,"claimRadius":2.6,"openAnimationSeconds":0.4,"relicRevealSeconds":2,"relicRevealMinimumSkipSeconds":0.35,"minimumFullyOpenLifetimeSeconds":2,"despawnAnimationSeconds":0.45} },
+    { id: "relicChestSpawn.mainStage", definition: {"id":"relicChestSpawn.mainStage","label":"Main Stage Relic Chest Spawning","description":"Authoritative map, enemy-drop, lifecycle, and reveal tuning for relic chests.","behaviors":[],"initialMapChestCount":10,"initialDiscoveryChest":{"enabled":true,"minimumDistanceFromTankSpawn":25,"maximumDistanceFromTankSpawn":55},"initialMinimumChestSpacing":28,"periodic":{"enabled":true,"intervalSeconds":20,"intervalJitterSeconds":4,"minimumDistanceFromCurrentTank":35,"maximumActiveMapChests":14,"maximumMapChestsSpawnedPerMatch":20},"enemyDropRates":{"ambient":0.01,"wave":0.02,"elite":0.08,"boss":0,"leaderGuaranteed":true},"spawnAnimationSeconds":0.5,"claimRadius":2.6,"openAnimationSeconds":0.4,"relicRevealSeconds":2,"relicRevealMinimumSkipSeconds":0.35,"relicRevealMinimumDisplaySeconds":0.75,"relicRevealAutoDismissSeconds":3,"minimumFullyOpenLifetimeSeconds":2,"despawnAnimationSeconds":0.45} },
   ],
   "levelCurves": [
     { id: "levelCurve.mainStagePrototype", definition: {"id":"levelCurve.mainStagePrototype","label":"Main Stage Prototype Level Curve","description":"Prototype tuning only; final curve will be set after enemy design and population density are finished.","behaviors":[],"thresholds":[20,45,75,110,150,195,245,300],"overflowRule":"repeatLastDelta","maximumLevel":99} },

@@ -11,7 +11,11 @@
  */
 import type { PlayerAssignment, PlayerId, TankControlMode, TankId } from './ownership';
 import type { TankState, TurretState } from '../types';
-import type { PlayerUpgradeSelection, TankLevelUpTransaction } from '../progression/progressionTypes';
+import type {
+  PlayerUpgradeSelection,
+  TankLevelUpTransaction,
+  TankRelicRevealState,
+} from '../progression/progressionTypes';
 import type { TankIdentityColorId } from './tankIdentity';
 
 /** Tank-scoped relic inventory (fully owned per tank from M09 onward). */
@@ -61,6 +65,8 @@ export interface TankProgressionState {
   levelUpOffersCompleted: number;
   /** C3-B: one active tank level transaction (solo offer or paired split). */
   activeLevelUp: TankLevelUpTransaction | null;
+  /** F3: one bounded passive relic reveal (never blocks gameplay). */
+  activeRelicReveal: TankRelicRevealState | null;
   upgradeSummary: Array<{ statId: string; additiveTotal: number; multiplierProduct: number; effectCount: number }>;
   upgradeHistory: Array<{ offerId: string; level: number; role: 'driver' | 'gunner' | 'solo'; cardId: string; statId: string; operation: 'add' | 'multiply'; value: number }>;
 }
@@ -75,6 +81,7 @@ export function createTankProgression(tankId: TankId): TankProgressionState {
     pendingLevelUps: 0,
     levelUpOffersCompleted: 0,
     activeLevelUp: null,
+    activeRelicReveal: null,
     upgradeSummary: [],
     upgradeHistory: [],
   };
