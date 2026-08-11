@@ -236,7 +236,9 @@ function sanitizeGunner(raw: unknown): GunnerInput | null {
  * non-negative integer and is validated by callers against the assignment.
  */
 function resolveRequestTankId(rawTankId: unknown, client: Client): TankId | null {
-  if (rawTankId === undefined) return client.tankId;
+  // F4: tankId is mandatory in the current protocol; identity-less requests
+  // are rejected instead of being mapped to a compatibility tank.
+  if (rawTankId === undefined) return null;
   if (typeof rawTankId !== 'number' || !Number.isInteger(rawTankId) || rawTankId < 0) {
     return null;
   }
@@ -1252,6 +1254,10 @@ export class RoomManager {
               ...tankAck,
               impulseSeq:
                 room.match.opState.perTankImpulseSeq.get(client.tankId) ?? 0,
+              // F4: server-filtered local op log (this tank only).
+              opLog: room.match.opState.ops.filter(
+                (op) => op.tankId === client.tankId,
+              ),
             }
           : undefined;
         const hordeBlock = tracker.track(
@@ -1314,6 +1320,10 @@ export class RoomManager {
             ...tankAck,
             impulseSeq:
               room.match.opState.perTankImpulseSeq.get(client.tankId) ?? 0,
+            // F4: server-filtered local op log (this tank only).
+            opLog: room.match.opState.ops.filter(
+              (op) => op.tankId === client.tankId,
+            ),
           }
         : undefined;
       this.send(client, {

@@ -94,7 +94,12 @@ export class TankImpulseSystem {
     }
     const impulseSeq = ++opState.lastImpulseSeq;
     opState.perTankImpulseSeq.set(spec.tankId, impulseSeq);
-    const opSeq = recordOp(opState, 'i', impulseSeq);
+    const ownership = this.ctx.ownershipFor(spec.tankId);
+    const opSeq = recordOp(opState, 'i', impulseSeq, {
+      tankId: spec.tankId,
+      playerId:
+        ownership.gunnerPlayerId ?? ownership.driverPlayerId ?? null,
+    });
     const wire: TankImpulseWire = {
       impulseSeq,
       opSeq,

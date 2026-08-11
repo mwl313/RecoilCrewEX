@@ -21,10 +21,10 @@ describe('lobby09 shared tank start adapter', () => {
     expect(room.gunner).toBe(manager.getClient(a));
     // The shared tank still has exactly one driver input path and one gunner path.
     const match = room.match!;
-    manager.handle(b, { t: 'input', seq: 1, driver: { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false } });
+    manager.handle(b, { t: 'input', tankId: 0, seq: 1, driver: { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false } });
     manager.tick(1 / 30);
     expect(match.getDriverInput().throttle).toBe(1);
-    manager.handle(a, { t: 'input', seq: 1, gunner: { aimYaw: 0.5, aimPitch: 0.1, primary: false, secondary: false } });
+    manager.handle(a, { t: 'input', tankId: 0, seq: 1, gunner: { aimYaw: 0.5, aimPitch: 0.1, primary: false, secondary: false } });
     manager.tick(1 / 30);
     expect(match.getGunnerInput().aimYaw).toBeCloseTo(0.5);
   });

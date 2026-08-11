@@ -34,10 +34,10 @@ describe('gunner discrete actions', () => {
   it('secondaryPressed + secondaryReleased produce one recoil impulse tagged with the release seq', () => {
     const { manager, gunner } = startRunning();
     gunner.sent = [];
-    manager.handle(gunner, { t: 'action', actionSeq: 1, action: 'secondaryPressed', aimYaw: 0, aimPitch: 0.05 });
+    manager.handle(gunner, { t: 'action', tankId: 0, actionSeq: 1, action: 'secondaryPressed', aimYaw: 0, aimPitch: 0.05 });
     expect(gunner.last('actionResult')!.accepted).toBe(true);
     manager.tick(1 / 30);
-    manager.handle(gunner, { t: 'action', actionSeq: 2, action: 'secondaryReleased', aimYaw: 0, aimPitch: 0.05 });
+    manager.handle(gunner, { t: 'action', tankId: 0, actionSeq: 2, action: 'secondaryReleased', aimYaw: 0, aimPitch: 0.05 });
     expect(gunner.last('actionResult')!.accepted).toBe(true);
     for (let i = 0; i < 4; i++) manager.tick(1 / 30);
     const impulses = gunner.sent.filter((m) => m.t === 'tankImpulse');
@@ -50,11 +50,11 @@ describe('gunner discrete actions', () => {
 
   it('rejects secondaryPressed while the cannon is cooling down', () => {
     const { manager, gunner } = startRunning();
-    manager.handle(gunner, { t: 'action', actionSeq: 1, action: 'secondaryPressed' });
+    manager.handle(gunner, { t: 'action', tankId: 0, actionSeq: 1, action: 'secondaryPressed' });
     manager.tick(1 / 30);
-    manager.handle(gunner, { t: 'action', actionSeq: 2, action: 'secondaryReleased' });
+    manager.handle(gunner, { t: 'action', tankId: 0, actionSeq: 2, action: 'secondaryReleased' });
     for (let i = 0; i < 3; i++) manager.tick(1 / 30); // cooldown takes effect
-    manager.handle(gunner, { t: 'action', actionSeq: 3, action: 'secondaryPressed' });
+    manager.handle(gunner, { t: 'action', tankId: 0, actionSeq: 3, action: 'secondaryPressed' });
     const result = gunner.last('actionResult')!;
     expect(result.actionSeq).toBe(3);
     expect(result.accepted).toBe(false);
@@ -64,12 +64,12 @@ describe('gunner discrete actions', () => {
   it('drops out-of-order/stale action sequences and unknown actions', () => {
     const { manager, gunner } = startRunning();
     gunner.sent = [];
-    manager.handle(gunner, { t: 'action', actionSeq: 5, action: 'mgStart' });
+    manager.handle(gunner, { t: 'action', tankId: 0, actionSeq: 5, action: 'mgStart' });
     expect(gunner.last('actionResult')!.actionSeq).toBe(5);
     gunner.sent = [];
-    manager.handle(gunner, { t: 'action', actionSeq: 5, action: 'mgStop' }); // stale
+    manager.handle(gunner, { t: 'action', tankId: 0, actionSeq: 5, action: 'mgStop' }); // stale
     expect(gunner.last('actionResult')).toBeUndefined();
-    manager.handle(gunner, { t: 'action', actionSeq: 6, action: 'nonsense' });
+    manager.handle(gunner, { t: 'action', tankId: 0, actionSeq: 6, action: 'nonsense' });
     const result = gunner.last('actionResult')!;
     expect(result.accepted).toBe(false);
     expect(result.reason).toBe('unknown_action');
@@ -77,7 +77,7 @@ describe('gunner discrete actions', () => {
 
   it('secondaryReleased is rejected without a valid held press', () => {
     const { manager, gunner } = startRunning();
-    manager.handle(gunner, { t: 'action', actionSeq: 1, action: 'secondaryReleased' });
+    manager.handle(gunner, { t: 'action', tankId: 0, actionSeq: 1, action: 'secondaryReleased' });
     expect(gunner.last('actionResult')!.accepted).toBe(false);
     expect(gunner.last('actionResult')!.reason).toBe('not_held');
   });
@@ -85,8 +85,8 @@ describe('gunner discrete actions', () => {
   it('relays sanitized accepted Driver input with normalized jump/dash edges', () => {
     const { manager, driver, gunner } = startRunning();
     gunner.sent = [];
-    manager.handle(driver, { t: 'input', seq: 1, driver: { throttle: 1, steer: 0, dashPressed: true, jumpPressed: true } });
-    manager.handle(driver, { t: 'input', seq: 2, driver: { throttle: 1, steer: 0, dashPressed: true, jumpPressed: true } });
+    manager.handle(driver, { t: 'input', tankId: 0, seq: 1, driver: { throttle: 1, steer: 0, dashPressed: true, jumpPressed: true } });
+    manager.handle(driver, { t: 'input', tankId: 0, seq: 2, driver: { throttle: 1, steer: 0, dashPressed: true, jumpPressed: true } });
     const relays = gunner.sent.filter((m) => m.t === 'driverInputRelay');
     expect(relays.length).toBe(2);
     expect(relays[0].seq).toBe(1);
@@ -103,10 +103,11 @@ describe('gunner discrete actions', () => {
     const sessionId = gunner.last('joined')!.sessionId as string;
     manager.handle(gunner, {
       t: 'input',
+      tankId: 0,
       seq: 40,
       gunner: { aimYaw: 0.4, aimPitch: 0.05, primary: false, secondary: false },
     });
-    manager.handle(gunner, { t: 'action', actionSeq: 70, action: 'secondaryPressed' });
+    manager.handle(gunner, { t: 'action', tankId: 0, actionSeq: 70, action: 'secondaryPressed' });
     manager.tick(1 / 30);
     expect(manager.getClient(gunner)!.room!.match!.state.turret.cannonHeld).toBe(true);
 
@@ -121,11 +122,12 @@ describe('gunner discrete actions', () => {
 
     manager.handle(replacement, {
       t: 'input',
+      tankId: 0,
       seq: 41,
       gunner: { aimYaw: -0.7, aimPitch: 0.1, primary: false, secondary: false },
     });
     expect(room.match!.getGunnerInput().aimYaw).toBeCloseTo(-0.7);
-    manager.handle(replacement, { t: 'action', actionSeq: 71, action: 'secondaryPressed' });
+    manager.handle(replacement, { t: 'action', tankId: 0, actionSeq: 71, action: 'secondaryPressed' });
     expect(replacement.last('actionResult')!.accepted).toBe(true);
   });
 
@@ -133,6 +135,7 @@ describe('gunner discrete actions', () => {
     const { manager, driver, gunner } = startRunning();
     manager.handle(driver, {
       t: 'input',
+      tankId: 0,
       seq: 25,
       driver: { throttle: 1, steer: 0.5, dashPressed: true, jumpPressed: false },
     });

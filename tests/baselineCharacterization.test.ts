@@ -114,6 +114,7 @@ describe('weapon input fields (wire contract)', () => {
     const { a, b, room } = startCrew(manager);
     manager.handle(b, {
       t: 'input',
+      tankId: 0,
       seq: 1,
       gunner: {
         aimYaw: 1.2,
@@ -141,6 +142,7 @@ describe('weapon input fields (wire contract)', () => {
     const { b, room } = startCrew(manager);
     manager.handle(b, {
       t: 'input',
+      tankId: 0,
       seq: 1,
       gunner: {
         aimYaw: 999,
@@ -161,6 +163,7 @@ describe('weapon input fields (wire contract)', () => {
     const { a, room } = startCrew(manager);
     manager.handle(a, {
       t: 'input',
+      tankId: 0,
       seq: 1,
       driver: { throttle: 5, steer: -9, dashPressed: 1, jumpPressed: true, nitro: true },
     });
@@ -179,11 +182,11 @@ describe('weapon input fields (wire contract)', () => {
     const match = room.match!;
     match.runtime.systems.capabilities.revoke('cannon.charge');
     // MG hold.
-    manager.handle(b, { t: 'input', seq: 1, gunner: { ...neutralGunner, primary: true } });
+    manager.handle(b, { t: 'input', tankId: 0, seq: 1, gunner: { ...neutralGunner, primary: true } });
     manager.tick(1 / 30);
     expect(match.state.turret.mgCooldown).toBeGreaterThan(0);
     // Cannon edge fires exactly one shell.
-    manager.handle(b, { t: 'input', seq: 2, gunner: { ...neutralGunner, secondary: true } });
+    manager.handle(b, { t: 'input', tankId: 0, seq: 2, gunner: { ...neutralGunner, secondary: true } });
     manager.tick(1 / 30);
     const shells = match.state.shells.length;
     expect(shells).toBeGreaterThan(0);
@@ -423,7 +426,7 @@ describe('per-room config isolation', () => {
 
     // Driver input in room A must not reach room B.
     const zB = matchB.state.tank.z;
-    manager.handle(crewA.a, { t: 'input', seq: 1, driver: holdDriver({ throttle: 1 }) });
+    manager.handle(crewA.a, { t: 'input', tankId: 0, seq: 1, driver: holdDriver({ throttle: 1 }) });
     stepSeconds(manager, 0.5);
     expect(matchA.state.tank.z).not.toBeCloseTo(0, 1);
     expect(matchB.getDriverInput().throttle).toBe(0);
@@ -481,4 +484,3 @@ describe('Driver predictor config source', () => {
     expect(presenter).toContain('applyMovementRules(msg.movement, msg.movementRulesRevision, msg.state.modifier)');
   });
 });
-

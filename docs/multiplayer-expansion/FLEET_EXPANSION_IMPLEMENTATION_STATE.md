@@ -22,7 +22,8 @@ the authoritative engineering methodology is
   implemented the core fleet systems, but the finalization design and
   progress audit identify remaining shared/primary authority couplings that
   must be removed before merge.
-- **Current phase:** F3 — Live per-tank rewards (complete; F4 next)
+- **Current phase:** F4 — Netcode identity and protocol hardening (complete;
+  F5 next)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
@@ -51,8 +52,8 @@ the authoritative engineering methodology is
 | F0 Authority and recovery state | COMPLETE (`313371b`) | finalization docs + state; baseline captured; no gameplay change |
 | F1 Isolated tank rules and archetypes | COMPLETE (`74d4059`) | direct tank resolver; stat-domain audit; single archetype factor; per-tank rig/loadout; revision isolation |
 | F2 Tank-local relic runtime | COMPLETE (`6f0656f`) | source/target event identity; correct routing; per-tank capabilities/once-state/debuffs; indirect attribution; relic matrix |
-| F3 Live per-tank rewards | COMPLETE | tank reward state; no global reward flow; layered hotkey input; auto-dismiss reveal; concurrent rewards |
-| F4 Netcode identity and protocol | NOT STARTED | mandatory op identity; server-filtered local op log; strict predictor filtering; protocol bump |
+| F3 Live per-tank rewards | COMPLETE (`571d0e7`) | tank reward state; no global reward flow; layered hotkey input; auto-dismiss reveal; concurrent rewards |
+| F4 Netcode identity and protocol | COMPLETE | mandatory op identity; server-filtered local op log; strict predictor filtering; protocol bump |
 | F5 Cannon/collision hardening | NOT STARTED | unified earliest TOI; target mass/resistance; full separation; high-speed sweeps |
 | F6 Compatibility and fleet UX | NOT STARTED | derived progression DTO; rig marker height; per-archetype binding; rematch vote; reconnect rewards |
 | F7 Full qualification | NOT STARTED | all gates; eight-layout browser matrix; soak; final report |
@@ -592,6 +593,13 @@ implementation report.
 - F3: `npx tsc --noEmit` — PASS; `npm run build` — PASS (content pack
   regenerated with reveal timing fields).
 - F3: `npm test` — 222/229 files PASS, 1682/1690 tests PASS (documented
+  pre-existing baseline failures plus the known `chargeScaling` flake).
+- F4: mandatory op identity (tank + player); server-filtered local op log;
+  strict predictor filtering; client `playerId` removed; Tank 0 fallback
+  removed; PROTOCOL_VERSION → 23;
+  `tests/fleet/reconciliation.test.ts` — 4/4 PASS.
+- F4: `npx tsc --noEmit` — PASS; `npm run build` — PASS.
+- F4: `npm test` — 223/230 files PASS, 1686/1694 tests PASS (documented
   pre-existing baseline failures plus the known `chargeScaling` flake).
 
 ### C1 pre-existing failure status (reproduced at C0 in an isolated worktree)

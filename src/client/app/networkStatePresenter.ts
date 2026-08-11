@@ -154,9 +154,7 @@ export class NetworkStatePresenter {
     const driverAck = msg.localAck?.driverInputSeq ?? msg.lastProcessedDriverInputSeq;
     const impulseAck = msg.localAck?.impulseSeq ?? msg.lastImpulseSeq;
     const opLog = msg.localAck
-      ? (msg.opLog ?? []).filter(
-          (op) => op.tankId === undefined || op.tankId === msg.localAck!.tankId,
-        )
+      ? msg.localAck.opLog.filter((op) => op.tankId === msg.localAck!.tankId)
       : msg.opLog;
     this.deps.prediction.reconcile(msg.state, driverAck, {
       impulseAckSeq: impulseAck,

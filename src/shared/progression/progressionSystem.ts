@@ -221,7 +221,7 @@ export class ProgressionSystem {
   addXp(value: number, x?: number, y?: number, z?: number): void {
     const primary = this.ctx.state.fleet.players[0]?.playerId ?? 'single';
     const tankId = this.ownershipTankFor(primary);
-    if (!this.ctx.state.fleet.tanks.some((t) => t.id === tankId)) return;
+    if (tankId === null || !this.ctx.state.fleet.tanks.some((t) => t.id === tankId)) return;
     this.grantTankXp(
       tankId,
       value,
@@ -243,6 +243,7 @@ export class ProgressionSystem {
   /** Legacy adapter: routes a player XP request to the assigned tank. */
   addPlayerXp(playerId: string, value: number, x?: number, y?: number, z?: number): void {
     const tankId = this.ownershipTankFor(playerId);
+    if (tankId === null) return;
     const tank = this.ctx.state.fleet.tanks.find((t) => t.id === tankId);
     if (!tank) return;
     this.grantTankXp(
@@ -344,11 +345,11 @@ export class ProgressionSystem {
     }
   }
 
-  private ownershipTankFor(playerId: string): number {
+  private ownershipTankFor(playerId: string): TankId | null {
     const assignment = this.ctx.state.fleet.players.find(
       (p) => p.playerId === playerId,
     )?.assignment;
-    return assignment?.tankId ?? 0;
+    return assignment?.tankId ?? null;
   }
 
   tryStartLevelUp(nowMs: number): boolean {

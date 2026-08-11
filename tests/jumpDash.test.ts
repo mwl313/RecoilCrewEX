@@ -239,6 +239,7 @@ describe('room sanitization of action edges', () => {
     const { a, room } = startCrew(manager);
     manager.handle(a, {
       t: 'input',
+      tankId: 0,
       seq: 1,
       driver: { throttle: 0, steer: 0, dashPressed: 1, jumpPressed: 'yes' as unknown as boolean },
     });
@@ -248,6 +249,7 @@ describe('room sanitization of action edges', () => {
 
     manager.handle(a, {
       t: 'input',
+      tankId: 0,
       seq: 2,
       driver: { throttle: 0, steer: 0, dashPressed: true, jumpPressed: true },
     });

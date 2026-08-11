@@ -69,6 +69,7 @@ describe('content pack metadata on the server', () => {
     // Even a valid input message cannot smuggle definitions.
     manager.handle(a, {
       t: 'input',
+      tankId: 0,
       seq: 1,
       driver: { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false },
       definitions: [{ id: 'weapon.hacked', damage: 9999 }],

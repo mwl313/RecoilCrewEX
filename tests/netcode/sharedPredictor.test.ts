@@ -83,8 +83,8 @@ describe('shared tank predictor', () => {
     predictor.reconcile(tank(), 0, {
       impulseAckSeq: 0,
       opLog: [
-        { o: 1, k: 'd', s: 1 },
-        { o: 2, k: 'i', s: 1 },
+        { o: 1, k: 'd', s: 1, tankId: 0, playerId: null },
+        { o: 2, k: 'i', s: 1, tankId: 0, playerId: null },
       ],
     });
     // Replay order: input op 1 first (drives vz ~0.47), then impulse +3.

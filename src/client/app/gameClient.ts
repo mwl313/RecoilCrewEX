@@ -1633,7 +1633,6 @@ export class GameClient {
         t: 'selectUpgrade',
         offerId: selection.offerId,
         cardIndex,
-        playerId: this.playerId,
       });
     }
   }

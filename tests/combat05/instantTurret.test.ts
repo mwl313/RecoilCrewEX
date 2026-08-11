@@ -11,7 +11,7 @@ const DT = 1 / 30;
 describe('instant turret response (Combat 05 M3)', () => {
   it('uses the current exact-once multiplayer protocol', () => {
     // Protocol 21 retains exact-once action baselines across lobby rematches.
-    expect(PROTOCOL_VERSION).toBe(22);
+    expect(PROTOCOL_VERSION).toBe(23);
   });
 
   it('instant client mode makes predicted yaw/pitch equal the mouse target in the same frame', () => {

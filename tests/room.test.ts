@@ -136,19 +136,19 @@ describe('input handling', () => {
     const match = room.match!;
     const z0 = match.state.tank.z;
     // Driver moves.
-    manager.handle(a, { t: 'input', seq: 1, driver: { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false } });
+    manager.handle(a, { t: 'input', tankId: 0, seq: 1, driver: { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false } });
     stepSeconds(manager, 0.5);
     expect(match.state.tank.z).not.toBeCloseTo(z0, 0);
     // Stop the driver, then have the Gunner try to send driver input.
-    manager.handle(a, { t: 'input', seq: 2, driver: { throttle: 0, steer: 0, dashPressed: false, jumpPressed: false } });
+    manager.handle(a, { t: 'input', tankId: 0, seq: 2, driver: { throttle: 0, steer: 0, dashPressed: false, jumpPressed: false } });
     manager.tick(1 / 30);
     expect(match.getDriverInput().throttle).toBe(0);
     // Gunner cannot send driver input.
-    manager.handle(b, { t: 'input', seq: 1, driver: { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false } });
+    manager.handle(b, { t: 'input', tankId: 0, seq: 1, driver: { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false } });
     manager.tick(1 / 30);
     expect(match.getDriverInput().throttle).toBe(0);
     // But the Gunner's own input is accepted.
-    manager.handle(b, { t: 'input', seq: 2, gunner: { aimYaw: -1.2, aimPitch: 0.2, primary: false, secondary: false, ability: false } });
+    manager.handle(b, { t: 'input', tankId: 0, seq: 2, gunner: { aimYaw: -1.2, aimPitch: 0.2, primary: false, secondary: false, ability: false } });
     manager.tick(1 / 30);
     expect(match.getGunnerInput().aimYaw).toBeCloseTo(-1.2);
   });
@@ -166,12 +166,12 @@ describe('input handling', () => {
     const room = manager.getClient(a)!.room!;
     const match = room.match!;
     const z0 = match.state.tank.z;
-    manager.handle(a, { t: 'input', seq: 10, driver: { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false } });
+    manager.handle(a, { t: 'input', tankId: 0, seq: 10, driver: { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false } });
     stepSeconds(manager, 0.3);
     const z1 = match.state.tank.z;
     expect(z1).not.toBeCloseTo(z0, 0);
     // A stale/lower sequence is ignored entirely.
-    manager.handle(a, { t: 'input', seq: 3, driver: { throttle: 0, steer: 0, dashPressed: false, jumpPressed: false } });
+    manager.handle(a, { t: 'input', tankId: 0, seq: 3, driver: { throttle: 0, steer: 0, dashPressed: false, jumpPressed: false } });
     stepSeconds(manager, 0.2);
     expect(Math.abs(match.state.tank.z - z1)).toBeGreaterThan(0.1);
   });
@@ -191,6 +191,7 @@ describe('input handling', () => {
     match.runtime.systems.capabilities.revoke('cannon.charge');
     manager.handle(b, {
       t: 'input',
+      tankId: 0,
       seq: 1,
       gunner: { aimYaw: 0, aimPitch: 0, primary: true, secondary: false, ability: false },
     });
@@ -220,6 +221,7 @@ describe('input handling', () => {
     match.runtime.systems.capabilities.revoke('cannon.charge');
     manager.handle(b, {
       t: 'input',
+      tankId: 0,
       seq: 1,
       gunner: { aimYaw: 0, aimPitch: 0, primary: false, secondary: true, ability: false },
     });
@@ -248,11 +250,13 @@ describe('full round and rematch', () => {
       if (i % 6 === 0) {
         manager.handle(a, {
           t: 'input',
+          tankId: 0,
           seq: seq++,
           driver: { throttle: 0.8, steer: Math.sin(i / 40) * 0.7, dashPressed: i % 240 < 2, jumpPressed: false },
         });
         manager.handle(b, {
           t: 'input',
+          tankId: 0,
           seq: seq++,
           gunner: { aimYaw: Math.PI / 2 + Math.sin(i / 30) * 0.4, aimPitch: 0.05, primary: i % 3 < 2, secondary: i % 60 === 0, ability: false },
         });
@@ -293,11 +297,13 @@ describe('full round and rematch', () => {
     const gunnerSeq = manager.getClient(b)!.inputSeq + 1;
     manager.handle(a, {
       t: 'input',
+      tankId: 0,
       seq: driverSeq,
       driver: { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false },
     });
     manager.handle(b, {
       t: 'input',
+      tankId: 0,
       seq: gunnerSeq,
       gunner: { aimYaw: -0.9, aimPitch: 0.1, primary: false, secondary: false },
     });
@@ -321,4 +327,3 @@ describe('full round and rematch', () => {
     expect(b2.last('joined')!.role).toBe('gunner');
   });
 });
-

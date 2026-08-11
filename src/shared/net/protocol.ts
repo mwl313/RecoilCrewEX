@@ -8,6 +8,7 @@ import type { DriverInput, GunnerInput, ModifierId, Role } from '../types';
 import type { PlayerAssignment, PlayerId, TankId } from '../fleet/ownership';
 import type { HordeSnapshotBlock } from './horde/hordeProtocol';
 import type { SelectedMonsterRun } from '../monsters/monsterRunSelection';
+import type { OpEntry } from '../sim/opLog';
 
 export interface HordeStageView {
   phase: string;
@@ -89,13 +90,13 @@ export interface RunConfigMessage extends ProtocolEnvelope {
  * without resetting authoritative operation history.
  * Protocol 21: multiplayer rematch returns the connected room to the lobby;
  * the lobby Ready flow now owns starting every subsequent round.
- * Protocol 22 (fleet M01): input/action messages carry an optional stable
- * tankId (validated against the sender's authoritative assignment), created/
- * joined payloads carry the client's playerId/tankId/assignment, and every
- * replicated shell/event carries tank ownership metadata. Old clients that
- * omit tankId still map to the single compatibility tank.
+ * Protocol 23 (finalization F4): tankId is MANDATORY on input/action
+ * messages, op-log entries carry tank/player identity, the snapshot local
+ * ack block carries a server-filtered local op log, and upgrade selection
+ * messages contain no client-supplied playerId. Old correction clients
+ * (protocol 22) are rejected.
  */
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 
 export interface ProtocolEnvelope {
   protocol: number;
@@ -168,15 +169,15 @@ export interface ReadyMessage extends ProtocolEnvelope {
 export interface DriverInputMessage extends ProtocolEnvelope {
   t: 'input';
   seq: number;
-  /** Stable tank id; optional for legacy senders, validated when present. */
-  tankId?: TankId;
+  /** F4: mandatory stable tank id, validated against the assignment. */
+  tankId: TankId;
   driver: DriverInput;
 }
 
 export interface GunnerInputMessage extends ProtocolEnvelope {
   t: 'input';
   seq: number;
-  tankId?: TankId;
+  tankId: TankId;
   gunner: GunnerInput;
 }
 
@@ -190,7 +191,7 @@ export type GunnerActionType =
 export interface GunnerActionMessage extends ProtocolEnvelope {
   t: 'action';
   actionSeq: number;
-  tankId?: TankId;
+  tankId: TankId;
   action: GunnerActionType;
   /** Click/release-time aim (chassis-local yaw, pitch). */
   aimYaw?: number;
@@ -206,8 +207,6 @@ export interface SelectUpgradeMessage extends ProtocolEnvelope {
   t: 'selectUpgrade';
   offerId: string;
   cardIndex: number;
-  /** M08: optional explicit player (falls back to the sender's role). */
-  playerId?: PlayerId;
 }
 
 export interface SkipRelicPresentationMessage extends ProtocolEnvelope {
@@ -264,7 +263,7 @@ export interface SnapshotMessage extends ProtocolEnvelope {
   lastProcessedDriverInputSeq: number;
   lastProcessedGunnerInputSeq: number;
   lastImpulseSeq: number;
-  opLog: Array<{ o: number; k: 'd' | 'i'; s: number }>;
+  opLog: OpEntry[];
   rulesRevision?: number;
   movementRulesRevision?: number;
   movement?: unknown;
@@ -285,6 +284,8 @@ export interface LocalAckBlock {
   gunnerInputSeq: number;
   actionSeq: number;
   impulseSeq: number;
+  /** F4: server-filtered local operation log for this tank. */
+  opLog: OpEntry[];
 }
 
 export interface JoinedMessage extends ProtocolEnvelope {

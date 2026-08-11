@@ -15,10 +15,10 @@ export interface OpEntry {
   k: OpKind;
   /** Kind-specific sequence: driver input seq for 'd', impulseSeq for 'i'. */
   s: number;
-  /** C1: owning tank (identity for replay scoping). */
-  tankId?: TankId;
-  /** C1: owning player where known (statistics/ack scoping). */
-  playerId?: PlayerId;
+  /** F4: mandatory owning tank (replay scoping). */
+  tankId: TankId;
+  /** F4: owning player or null (statistics/ack scoping). */
+  playerId: PlayerId | null;
 }
 
 export interface NetcodeOpState {
@@ -46,10 +46,10 @@ export function recordOp(
   state: NetcodeOpState,
   k: OpKind,
   s: number,
-  identity?: { tankId?: TankId; playerId?: PlayerId },
+  identity: { tankId: TankId; playerId?: PlayerId | null },
 ): number {
   const o = ++state.opSeq;
-  state.ops.push({ o, k, s, ...identity });
+  state.ops.push({ o, k, s, tankId: identity.tankId, playerId: identity.playerId ?? null });
   if (state.ops.length > NET_TUNING.queues.serverOpLog) state.ops.shift();
   return o;
 }
