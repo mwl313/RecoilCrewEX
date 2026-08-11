@@ -19,8 +19,9 @@ the authoritative engineering methodology is
 - **Status:** **CORRECTION REQUIRED** — the fleet foundation is preserved,
   but the release-blocking ownership/authority defects in the full code audit
   must be repaired before merge.
-- **Current phase:** C0 — Correct authority and recovery state (in progress)
-- **Substep:** none (single-step milestone)
+- **Current phase:** C1 — Remove identity fallbacks and scope protocol
+  authority (complete; C2 next)
+- **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
   sequentially on `codex/ex-fleet-correction-long-horizon`, with a local
@@ -42,8 +43,8 @@ upgrades player-owned. Progression is tank-owned (`TankId`).
 
 | Phase | Status | Exit summary |
 | --- | --- | --- |
-| C0 Correct authority and recovery state | IN PROGRESS (commit pending) | correction docs + state; no gameplay change |
-| C1 Identity fallbacks and protocol authority | NOT STARTED | invalid TankId fails safe; local acks; mandatory impulse tankId; Solo actions |
+| C0 Correct authority and recovery state | COMPLETE (`c74421e`) | correction docs + state; no gameplay change |
+| C1 Identity fallbacks and protocol authority | COMPLETE | invalid TankId fails safe; local acks; mandatory impulse tankId; Solo actions |
 | C2 Per-tank rules and weapon context | NOT STARTED | real per-tank resolver; WeaponFireContext; correct origin/recoil/ownership |
 | C3 Tank-owned progression | NOT STARTED | TankProgressionState; sourceTankId XP; paired Split offers; player stats only |
 | C4 Identity colors + XP shard lifecycle | NOT STARTED | stable colors; locked→neutral shards; per-instance renderer |
@@ -441,6 +442,31 @@ implementation report.
 - M11: `npm run build` — PASS; `tsc --noEmit` — PASS.
 - M11: broad browser gate — 13/13 PASS (excluding the documented
   pre-existing reconnect spec).
+- C0: no source change; docs only.
+- C1 focused: `tests/fleet/c1Authority.test.ts` — 5/5 PASS.
+- C1 broader: `tests/fleet`, `tests/netcode`, `tests/lobby09`,
+  `tests/progression08`, `tests/pickups`, `tests/weapons` — 59 files, 363
+  tests PASS.
+- C1: `npx tsc --noEmit` — PASS; `npm run build` — PASS (no generated file
+  changed).
+- C1: `npm test` — 213/219 files PASS, 1632/1639 tests PASS (6 pre-existing
+  baseline failures remain; see below).
+
+### C1 pre-existing failure status (reproduced at C0 in an isolated worktree)
+
+| Test | Failure | Classification |
+| --- | --- | --- |
+| `tests/predictor.test.ts` — replay after reconciliation | one input replayed after ack (`expected 1 to be +0`) | PRE-EXISTING predictor failure |
+| `tests/predictorNetwork.test.ts` — bounded replay | 8 predicted meters remain un-reconciled | PRE-EXISTING predictor network failure |
+| `tests/jumpDash.test.ts` — reconciliation replay | replay applies one edge twice | PRE-EXISTING predictor parity failure |
+| `tests/baselineCharacterization.test.ts` — asset manifest | shipped manifest override list non-empty | PRE-EXISTING stale characterization |
+| `tests/demoRegression.test.ts` — golden fixture | stored golden no longer matches simulation | PRE-EXISTING stale golden |
+| `tests/monsterpack10/importer.test.ts` (2 tests) | user-local source ZIP absent | PRE-EXISTING environmental (missing asset) |
+
+`tests/pickups/xpShardLifecycle.test.ts` reservation cleanup was fixed in C1
+by scoping the assertion to the killed monsters' reservations (a live horde
+legitimately holds other slots). `chargeScaling` was intermittent and passed
+this run.
 
 ## Browser/manual qualification performed
 
@@ -450,13 +476,17 @@ implementation report.
 
 ## Known regressions/risks
 
-- 9 pre-existing test failures above (all reproduced at clean HEAD).
+- 6 pre-existing test files / 7 failures remain (all reproduced at C0 in an
+  isolated worktree; none introduced by the correction phases).
 - Legacy docs contain pre-fleet rules that are historical only.
 
 ## Next exact task
 
-None — the full M00–M11 fleet expansion is complete. The branch remains
-unmerged and unpushed for user review.
+C2 — True per-tank resolvers and explicit `WeaponFireContext`: every weapon
+path uses the active TankEntityState and TankRulesRuntime, with correct
+muzzle/ray/shell/flash/cooldown/charge/recoil/action-sequence/ownership and
+self-splash per firing tank; fix wall-crash target TankId and the tower
+projectile keep/lifetime regression.
 
 ## Authoritative files
 

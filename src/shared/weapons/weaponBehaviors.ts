@@ -7,6 +7,7 @@ import { computeWeaponMountWorldPose, resolveTerrainSafeMuzzle } from '../vehicl
 import { resolveCannonShotProfile } from './cannonShotProfile';
 import { rayVerticalBodyHitDistance } from '../enemies/enemyCollisionGeometry';
 import { weaponAttribution } from '../fleet/attribution';
+import { assertTankExists } from '../fleet/combat';
 
 /**
  * World muzzle origin + direction resolved from the shared tank rig
@@ -31,11 +32,11 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
 
   registry.register({
     id: 'weapon.hitscan',
-    fire(ctx, weapon) {
+    fire(ctx, weapon, _runtime, request) {
       const s = ctx.state;
       const muzzle = muzzleWorld(ctx);
-      const actionSeq = ctx.pendingActionSeq;
-      ctx.pendingActionSeq = undefined;
+      const actionSeq = request?.actionSeq;
+      assertTankExists(ctx, ctx.activeTankId);
       const spread = weaponStat(weapon, 'weapon.mgSpread', ctx.rules.config.weapons.mgSpread);
       const dx = muzzle.dx + (Math.random() - 0.5) * spread;
       const dy = muzzle.dy + (Math.random() - 0.5) * spread;
@@ -55,7 +56,7 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
           verticalScale: weaponStat(weapon, 'weapon.recoilVerticalScale', 1),
           launchThreshold: weaponStat(weapon, 'weapon.recoilGroundLaunchThreshold', 0.25),
           sourceActionSeq: actionSeq,
-          tankId: ctx.activeTankId ?? undefined,
+          tankId: ctx.activeTankId,
         },
       );
       const range = ctx.rules.resolver.resolve('weapon.mgRange');
@@ -159,11 +160,11 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
       const s = ctx.state;
       const tur = s.turret;
       const muzzle = muzzleWorld(ctx);
-      const actionSeq = request?.actionSeq ?? ctx.pendingActionSeq;
-      ctx.pendingActionSeq = undefined;
+      const actionSeq = request?.actionSeq;
       const chargeRatio = request?.chargeRatio ?? 0;
       const profile = resolveCannonShotProfile(ctx, weapon, chargeRatio);
       tur.cannonFlash = 0.12;
+      assertTankExists(ctx, ctx.activeTankId);
       ctx.recoil.apply(
         {
           sourceId: weapon.id,
@@ -175,6 +176,7 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
           verticalScale: weaponStat(weapon, 'weapon.recoilVerticalScale', 1),
           launchThreshold: weaponStat(weapon, 'weapon.recoilGroundLaunchThreshold', 0.25),
           sourceActionSeq: actionSeq,
+          tankId: ctx.activeTankId,
         },
       );
       pushEvent(ctx, 'shot', muzzle.x, muzzle.y, muzzle.z, {

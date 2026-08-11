@@ -7,7 +7,7 @@ import type {
   EntityKilledEvent,
 } from './damageTypes';
 import type { TankId } from '../fleet/ownership';
-import { tankBodyById } from '../fleet/combat';
+import { assertValidTankId, tankBodyByIdOrNull } from '../fleet/combat';
 import type { CombatAttribution } from '../fleet/attribution';
 import { environmentAttribution } from '../fleet/attribution';
 
@@ -98,7 +98,16 @@ export class DamageSystem {
     tankId?: TankId,
   ): DamageResult {
     const s = this.ctx.state;
-    const t = tankId !== undefined ? tankBodyById(this.ctx, tankId) : s.tank;
+    let t = s.tank;
+    if (tankId !== undefined) {
+      assertValidTankId(tankId);
+      const resolved = tankBodyByIdOrNull(this.ctx, tankId);
+      if (!resolved) {
+        // Invalid/missing tank id must never mutate Tank A.
+        return { applied: false, killed: false, amount: 0, targetId: 'tank' };
+      }
+      t = resolved;
+    }
     // M08 Reward Guard: bounded tank-scoped immunity while a reward first
     // appears; never stacks or extends, always expires.
     const entity = this.ctx.state.fleet.tanks.find((e) => e.body === t);

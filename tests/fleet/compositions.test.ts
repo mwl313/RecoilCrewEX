@@ -19,7 +19,7 @@ function playerIds(count: number): string[] {
 describe('all valid fleet compositions (M11)', () => {
   const cases: Array<{
     name: string;
-    preset: 'sharedCrew' | 'dualAssault' | 'mixedCrew' | 'twoCrews' | 'fullSquadron';
+    preset: 'sharedCrew' | 'dualAssault' | 'mixedCrew' | 'twoCrews' | 'fullSquadron' | 'custom';
     players: number;
     expectedTanks: number;
     expectedModes: Array<'solo' | 'split'>;

@@ -6,6 +6,32 @@ import type { SystemContext } from '../sim/systems/systemContext';
 import type { EnemyState, TankState } from '../types';
 import type { TankId } from './ownership';
 
+/**
+ * Development assertion for invalid TankIds. Fleet-critical authority must
+ * never silently fall back to another tank; in tests/dev this throws, and
+ * callers use the nullable lookup to reject safely.
+ */
+export function assertValidTankId(tankId: TankId | null | undefined): asserts tankId is TankId {
+  if (typeof tankId !== 'number' || !Number.isInteger(tankId) || tankId < 0) {
+    throw new Error(`invalid TankId: ${String(tankId)}`);
+  }
+}
+
+/**
+ * Development assertion that a TankId is structurally valid AND exists in
+ * the authoritative fleet. Fleet-critical code uses this so a missing id is
+ * caught in dev instead of silently falling back to another tank.
+ */
+export function assertTankExists(
+  ctx: SystemContext,
+  tankId: TankId | null | undefined,
+): asserts tankId is TankId {
+  assertValidTankId(tankId);
+  if (!ctx.state.fleet.tanks.some((t) => t.id === tankId)) {
+    throw new Error(`unknown TankId: ${String(tankId)}`);
+  }
+}
+
 export function allTankBodies(ctx: SystemContext): TankState[] {
   return ctx.state.fleet.tanks.map((t) => t.body);
 }
@@ -44,26 +70,26 @@ export function nearestLivingTankId(
 }
 
 /** Tank body an enemy should act toward: its target, else nearest living. */
-export function enemyTargetBody(ctx: SystemContext, e: EnemyState): TankState {
+export function enemyTargetBody(ctx: SystemContext, e: EnemyState): TankState | null {
   const targeted = ctx.state.fleet.tanks.find(
     (t) => t.id === e.targetTankId && t.body.deadT <= 0,
   );
   if (targeted) return targeted.body;
   const nearest = nearestLivingTankBody(ctx, e.x, e.z);
-  if (nearest) return nearest;
-  return ctx.state.fleet.tanks[0]?.body ?? (null as never);
+  return nearest;
 }
 
-/** Resolve a tank body by id, with primary-tank compatibility fallback. */
-export function tankBodyById(
+/**
+ * Resolve a tank body by id. Returns null for missing/invalid ids; callers
+ * must reject rather than silently mutating another tank.
+ */
+export function tankBodyByIdOrNull(
   ctx: SystemContext,
-  tankId: TankId | undefined,
-): TankState {
-  if (tankId !== undefined) {
-    const entity = ctx.state.fleet.tanks.find((t) => t.id === tankId);
-    if (entity) return entity.body;
-  }
-  return ctx.state.fleet.tanks[0].body;
+  tankId: TankId | null | undefined,
+): TankState | null {
+  if (tankId === null || tankId === undefined) return null;
+  const entity = ctx.state.fleet.tanks.find((t) => t.id === tankId);
+  return entity?.body ?? null;
 }
 
 export function tankIdOfBody(ctx: SystemContext, body: TankState): TankId | undefined {

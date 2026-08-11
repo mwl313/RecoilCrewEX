@@ -155,6 +155,7 @@ describe('dash and hard speed cap', () => {
   it('hardHorizontalSpeedCap bounds external impulse stacking but never vertical velocity', () => {
     const match = new Match('m', 'none');
     const impulse: TankImpulseSpec = {
+      tankId: 0,
       sourceId: 'test', kind: 'other',
       direction: { x: 1, y: 0, z: 0 },
       magnitude: 100,
@@ -165,6 +166,7 @@ describe('dash and hard speed cap', () => {
     match.runtime.systems.impulses.apply(impulse);
     expect(match.state.tank.vx).toBeLessThanOrEqual(35.0001);
     const up: TankImpulseSpec = {
+      tankId: 0,
       sourceId: 'test', kind: 'other',
       direction: { x: 0, y: 1, z: 0 },
       magnitude: 100,
@@ -180,6 +182,7 @@ describe('dash and hard speed cap', () => {
 describe('3D recoil and traversal', () => {
   function recoilSpec(direction: { x: number; y: number; z: number }, magnitude = 10.5): TankImpulseSpec {
     return {
+      tankId: 0,
       sourceId: 'weapon.mainCannon', kind: 'cannon',
       direction,
       magnitude,
@@ -224,6 +227,7 @@ describe('3D recoil and traversal', () => {
     const match = new Match('m', 'none');
     // Recoil is the inverse of a ~straight-down shot → ~straight up.
     match.runtime.systems.recoil.apply({
+      tankId: 0,
       sourceId: 'weapon.mainCannon',
       kind: 'cannon',
       direction: { x: 0, y: 1, z: 0 },
@@ -241,6 +245,7 @@ describe('3D recoil and traversal', () => {
   it('MG applies small repeated recoil impulses', () => {
     const match = new Match('m', 'none');
     const spec: TankImpulseSpec = {
+      tankId: 0,
       sourceId: 'weapon.machineGun', kind: 'mg',
       direction: { x: -1, y: 0, z: 0 },
       magnitude: 0.15,

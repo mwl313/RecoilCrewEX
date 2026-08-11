@@ -26,6 +26,7 @@ import type { TankStation } from '../../shared/fleet/ownership';
 import type { FleetTankView, RemoteFrame } from '../prediction/remoteInterpolator';
 import type { PlayerUpgradeSelection } from '../../shared/progression/progressionTypes';
 import type { ProgressionSelectionState } from '../../shared/progression/progressionTypes';
+import type { LocalAckBlock } from '../../shared/net/protocol';
 import type { DriverInput } from '../../shared/types';
 import type { ContentPack } from '../../shared/content/contentPack';
 import { MULTIPLAYER_SESSION, SINGLE_PLAYER_SESSION, type GameSessionContext } from '../../shared/session/gameSessionKind';
@@ -836,6 +837,7 @@ export class GameClient {
     movement?: unknown;
     sectors?: AggregateSectorRecord[];
     localOffer?: PlayerUpgradeSelection | null;
+    localAck?: LocalAckBlock;
   }): void {
     this.latestSectors = msg.sectors ?? [];
     this.localOffer = msg.localOffer
@@ -1406,7 +1408,18 @@ export class GameClient {
    * between 50 ms send frames.
    */
   private pollGunnerActions(): void {
-    if (this.session.kind !== 'multiplayer' || this.role !== 'gunner' || !this.onSendInput || this.suppressAutoInput || this.progressionInput.active()) return;
+    // C1: Solo stations own discrete Gunner actions too; legacy Driver/
+    // Gunner roles must not gate fleet weapon authority.
+    const station = this.station ?? (this.session.kind === 'singlePlayer' ? 'solo' : this.role);
+    if (
+      this.session.kind !== 'multiplayer' ||
+      (station !== 'gunner' && station !== 'solo') ||
+      !this.onSendInput ||
+      this.suppressAutoInput ||
+      this.progressionInput.active()
+    ) {
+      return;
+    }
     const latest = this.presenter.latest;
     const mg = this.mouseDown('primary');
     const secondary = this.mouseDown('secondary');

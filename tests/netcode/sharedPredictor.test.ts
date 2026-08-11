@@ -58,6 +58,7 @@ describe('shared tank predictor', () => {
   it('applies an exact impulse once and ignores duplicates', () => {
     const predictor = new SharedTankPredictor(BASE_CONFIG, 'none', ground(200));
     const wire: TankImpulseWire = {
+      tankId: 0,
       impulseSeq: 1, opSeq: 1, simulationTick: 10, source: 'recoil', sourceActionSeq: 3,
       sourceId: 'weapon.mainCannon', kind: 'cannon',
       deltaVx: 5, deltaVy: 0, deltaVz: 0, deltaYawVel: 0, deltaRoll: 0,
@@ -72,6 +73,7 @@ describe('shared tank predictor', () => {
     const predictor = new SharedTankPredictor(BASE_CONFIG, 'none', ground(200), 'gunner');
     predictor.pushRelayInput(1, FORWARD);
     const wire: TankImpulseWire = {
+      tankId: 0,
       impulseSeq: 1, opSeq: 2, simulationTick: 10, source: 'recoil',
       sourceId: 'weapon.mainCannon', kind: 'cannon',
       deltaVx: 0, deltaVy: 0, deltaVz: 3, deltaYawVel: 0, deltaRoll: 0,
@@ -117,6 +119,7 @@ describe('shared tank predictor', () => {
     const predictor = new SharedTankPredictor(BASE_CONFIG, 'none', ground(200), 'gunner');
     predictor.pushRelayInput(1, FORWARD);
     predictor.applyImpulse({
+      tankId: 0,
       impulseSeq: 1, opSeq: 1, simulationTick: 1, source: 'external',
       sourceId: 'test', kind: 'other',
       deltaVx: 1, deltaVy: 0, deltaVz: 0, deltaYawVel: 0, deltaRoll: 0,

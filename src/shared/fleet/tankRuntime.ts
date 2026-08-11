@@ -44,6 +44,10 @@ export class TankRuntime {
   readonly weaponSystem: WeaponSystem;
   /** Per-tank resolved game config (archetype factors applied). */
   private readonly tankCfg: GameConfig;
+  /** C1: per-tank acknowledgement state (never match-global). */
+  private lastDriverInputSeq = 0;
+  private lastGunnerInputSeq = 0;
+  private lastActionSeq = 0;
 
   private driverInput: DriverInput = { throttle: 0, steer: 0, dashPressed: false, jumpPressed: false };
   private driverEdgesPending: { dash: boolean; jump: boolean } = { dash: false, jump: false };
@@ -109,9 +113,13 @@ export class TankRuntime {
     ) {
       return;
     }
-    if (seq !== undefined && seq > this.ctx.opState.lastDriverInputSeq) {
-      this.ctx.opState.lastDriverInputSeq = seq;
-      recordOp(this.ctx.opState, 'd', seq);
+    if (seq !== undefined && seq > this.lastDriverInputSeq) {
+      this.lastDriverInputSeq = seq;
+      this.ctx.opState.lastDriverInputSeq = Math.max(this.ctx.opState.lastDriverInputSeq, seq);
+      recordOp(this.ctx.opState, 'd', seq, {
+        tankId: this.tankId,
+        playerId: this.ctx.ownershipFor(this.tankId).driverPlayerId ?? undefined,
+      });
     }
     this.driverInput = input;
     if (!this.driverEdgesConsumed) {
@@ -134,8 +142,9 @@ export class TankRuntime {
     ) {
       return;
     }
-    if (seq !== undefined && seq > this.ctx.opState.lastGunnerInputSeq) {
-      this.ctx.opState.lastGunnerInputSeq = seq;
+    if (seq !== undefined && seq > this.lastGunnerInputSeq) {
+      this.lastGunnerInputSeq = seq;
+      this.ctx.opState.lastGunnerInputSeq = Math.max(this.ctx.opState.lastGunnerInputSeq, seq);
     }
     this.gunnerInput = input;
   }
@@ -160,6 +169,7 @@ export class TankRuntime {
     const t = this.entity.body;
     const tur = this.entity.turret;
     if (t.deadT > 0) return { accepted: false, reason: 'dead' };
+    if (seq !== undefined && seq > this.lastActionSeq) this.lastActionSeq = seq;
     const aimYaw = aim?.aimYaw;
     const aimPitch = aim?.aimPitch;
     if (
@@ -177,12 +187,12 @@ export class TankRuntime {
         if (tur.cannonCooldown > 0) return { accepted: false, reason: 'cooldown' };
         this.gunnerInput.secondary = true;
         this.gunnerEdgeLatches.secondaryPressed = true;
-        this.ctx.pendingActionSeq = seq;
+        this.weaponSystem.setPendingActionSeq(seq);
         return { accepted: true };
       case 'mgStart':
         this.gunnerInput.primary = true;
         this.gunnerEdgeLatches.mgStart = true;
-        this.ctx.pendingActionSeq = seq;
+        this.weaponSystem.setPendingActionSeq(seq);
         return { accepted: true };
       case 'mgStop':
         this.gunnerInput.primary = false;
@@ -192,7 +202,7 @@ export class TankRuntime {
         if (!tur.cannonHeld) return { accepted: false, reason: 'not_held' };
         this.gunnerInput.secondary = false;
         this.gunnerEdgeLatches.secondaryReleased = true;
-        this.ctx.pendingActionSeq = seq;
+        this.weaponSystem.setPendingActionSeq(seq);
         return { accepted: true };
     }
   }
@@ -228,6 +238,16 @@ export class TankRuntime {
       secondaryReleased: false,
     };
     this.weaponSystem.clearActions();
+  }
+
+  /** C1: local acknowledgement state for this tank. */
+  ackState(): { tankId: number; driverInputSeq: number; gunnerInputSeq: number; actionSeq: number } {
+    return {
+      tankId: this.tankId,
+      driverInputSeq: this.lastDriverInputSeq,
+      gunnerInputSeq: this.lastGunnerInputSeq,
+      actionSeq: this.lastActionSeq,
+    };
   }
 
   /** Authority initialization/teleport seam: synchronize without fabricating a landing. */

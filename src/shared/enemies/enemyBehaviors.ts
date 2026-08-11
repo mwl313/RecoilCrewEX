@@ -50,6 +50,7 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
       const wobbleFrequency = behaviorParam(def, 'movement.seekTank', 'wobbleFrequency', 1.7);
       runtime.speed = speed + Math.sin(s.time * wobbleFrequency + e.id) * wobbleAmplitude;
       const t = enemyTargetBody(ctx, e);
+      if (!t) return;
       const dx = t.x - e.x;
       const dz = t.z - e.z;
       const d = Math.hypot(dx, dz) || 1;
@@ -110,6 +111,7 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
     update(ctx, e, runtime, dt) {
       const field = ctx.flowField;
       const tank = enemyTargetBody(ctx, e);
+      if (!tank) return;
       const dx = tank.x - e.x;
       const dz = tank.z - e.z;
       const d = Math.hypot(dx, dz) || 1;
@@ -231,6 +233,7 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
         const col = ctx.world.resolveCircle(nx, nz, r, nextY);
         if (featured) {
           const targetTank = enemyTargetBody(ctx, e);
+          if (!targetTank) continue;
           const tankSafe = stopBeforeTank(
             e.x,
             e.z,
@@ -262,6 +265,7 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
     update(ctx, e, runtime) {
       const s = ctx.state;
       const t = enemyTargetBody(ctx, e);
+      if (!t) return;
       const def = ctx.enemies.defFor(e);
       const hitCooldown = behaviorParam(def, 'attack.contactRam', 'hitCooldown', 1.0);
       const radiusOffset = behaviorParam(def, 'attack.contactRam', 'contactRadiusOffset', 0.4);
@@ -287,6 +291,7 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
     update(ctx, e, _runtime, dt) {
       const s = ctx.state;
       const t = enemyTargetBody(ctx, e);
+      if (!t) return;
       const def = ctx.enemies.defFor(e);
       const r = ctx.enemies.radiusFor(e);
       const approachSpeed = behaviorParam(def, 'attack.telegraphedCharge', 'approachSpeed', 3.2);
@@ -391,6 +396,7 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
     update(ctx, e, _runtime, dt) {
       const s = ctx.state;
       const t = enemyTargetBody(ctx, e);
+      if (!t) return;
       const def = ctx.enemies.defFor(e);
       const trackRate = behaviorParam(def, 'attack.projectileBurst', 'trackRate', 2.2);
       const idleTime = behaviorParam(def, 'attack.projectileBurst', 'idleTime', 1.2);
@@ -546,6 +552,7 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
       const def = ctx.enemies.defFor(e);
       runtime.speed = enemySpeed(def);
       const t = enemyTargetBody(ctx, e);
+      if (!t) return;
       const dx = t.x - e.x;
       const dz = t.z - e.z;
       const d = Math.hypot(dx, dz) || 1;
@@ -586,6 +593,7 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
       const profile = DEFAULT_MELEE_MOVEMENT_PROFILE;
       const s = ctx.state;
       const t = enemyTargetBody(ctx, e);
+      if (!t) return;
       const dx = t.x - e.x;
       const dz = t.z - e.z;
       const d = runtime.distToTank || Math.hypot(dx, dz) || 1;
@@ -688,6 +696,7 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
       }
       const dimensions = resolveMonsterDimensions(def.id, def.sizeClass, def.tier, def.optionalVariantScale);
       const targetTank = enemyTargetBody(ctx, e);
+      if (!targetTank) return;
       if (!intervalOverlapsTankHurtCapsule(
         e.y,
         e.y + dimensions.collisionHeight,
@@ -756,7 +765,9 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
         if (!projectile) return;
         const damage = e.monster?.scaledProjectileDamage ?? attack.damage;
         const socket = projectileSocketWorld(e.x, e.y, e.z, e.yaw, resolveProjectileSocketOffset(def.id, def.sizeClass, def.tier, def.optionalVariantScale));
-        const aim = directionToTankHurtCenter(socket, resolveTankHurtCapsule(enemyTargetBody(ctx, e)));
+        const targetBody = enemyTargetBody(ctx, e);
+        if (!targetBody) return;
+        const aim = directionToTankHurtCenter(socket, resolveTankHurtCapsule(targetBody));
         ctx.projectiles.spawn(
           socket.x,
           socket.y,
@@ -851,6 +862,7 @@ export function createBuiltinEnemyBehaviors(): EnemyBehaviorRegistry {
         : e.monster?.damageMultiplierAtSpawn ?? 1;
       const damage = pattern.damage * damageMultiplier;
       const targetTank = enemyTargetBody(ctx, e);
+      if (!targetTank) return;
       if (pattern.type === 'melee') {
         if (targetTank.deadT <= 0 && meleePatternUsable(ctx, e, def, pattern.range)) {
           ctx.damage.applyTank(damage, 'bug', undefined, {
@@ -936,6 +948,7 @@ function mixedPatternUsable(
 ): boolean {
   if (pattern.type === 'ranged') {
     const t = enemyTargetBody(ctx, e);
+    if (!t) return false;
     return Math.hypot(t.x - e.x, t.z - e.z) <= pattern.range;
   }
   return meleePatternUsable(ctx, e, def, pattern.range);
@@ -954,6 +967,7 @@ function meleePatternUsable(
     authoredAttackReach: authoredRange,
   });
   const t = enemyTargetBody(ctx, e);
+  if (!t) return false;
   const horizontal = Math.hypot(t.x - e.x, t.z - e.z);
   if (horizontal > geometry.effectiveAttackDistance) return false;
   return intervalOverlapsTankHurtCapsule(

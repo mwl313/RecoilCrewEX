@@ -153,6 +153,7 @@ describe('tank impulse exact-once (match level)', () => {
     const match = new Match('m', 'none');
     const vx0 = match.state.tank.vx;
     match.runtime.systems.recoil.apply({
+      tankId: 0,
       sourceId: 'weapon.mainCannon',
       kind: 'cannon',
       direction: { x: 1, y: 0, z: 0 },

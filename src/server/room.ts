@@ -517,12 +517,14 @@ export class RoomManager {
       return null;
     }
     const player = room.players.find((p) => p.sessionId === sessionId);
+    // C1: candidates are resolved through the authoritative client registry,
+    // never only through legacy driver/gunner seat slots (players 3-4).
     const candidate = player
-      ? room.driver?.sessionId === sessionId
-        ? room.driver
-        : room.gunner?.sessionId === sessionId
-          ? room.gunner
-          : null
+      ? [...this.clients.values()].find(
+          (candidateClient) =>
+            candidateClient.room === room &&
+            candidateClient.sessionId === sessionId,
+        ) ?? null
       : null;
     if (player && candidate) {
       candidate.socket = socket;
@@ -949,7 +951,7 @@ export class RoomManager {
 
   applyGunnerAction(client: Client, raw: Record<string, unknown>) {
     const room = client.room;
-    if (!room || room.phase !== 'running' || !room.match || client.role !== 'gunner') return;
+    if (!room || room.phase !== 'running' || !room.match) return;
     const tankId = resolveRequestTankId(raw.tankId, client);
     if (tankId === null || tankId !== client.tankId) {
       this.send(client, { t: 'error', code: 'wrong_tank', message: 'Action targets a tank this player does not own.' });
@@ -987,11 +989,11 @@ export class RoomManager {
     for (const room of this.rooms.values()) {
       // Disconnect grace preserves every player's authoritative role.
       for (const player of [...room.players]) {
-        const client = room.driver?.sessionId === player.sessionId
-          ? room.driver
-          : room.gunner?.sessionId === player.sessionId
-            ? room.gunner
-            : null;
+        const client = [...this.clients.values()].find(
+          (candidateClient) =>
+            candidateClient.room === room &&
+            candidateClient.sessionId === player.sessionId,
+        ) ?? null;
         if (client && !client.socket) {
           client.graceLeft -= dt;
           if (client.graceLeft <= 0) {
@@ -1048,10 +1050,17 @@ export class RoomManager {
           this.beginCountdown(room);
         }
       } else if (room.phase === 'running' && room.match) {
-        for (const client of [room.driver, room.gunner]) {
+        for (const client of this.clients.values()) {
+          if (client.room !== room || !client.socket) continue;
+          if (!room.players.some((p) => p.sessionId === client.sessionId)) continue;
           if (client && client.socket && now - client.lastInputAt > GAME.inputTimeout * 1000) {
-            if (client.role === 'driver') room.match.clearDriverInput();
-            else if (client.role === 'gunner') room.match.clearGunnerInput();
+            const station = client.station ?? roleToStation(client.role ?? 'driver');
+            if (station === 'driver' || station === 'solo') {
+              room.match.clearDriverInput(client.tankId);
+            }
+            if (station === 'gunner' || station === 'solo') {
+              room.match.clearGunnerInput(client.tankId);
+            }
           }
         }
         room.match.refreshProgressionRelicGate(connectedProgressionRoles(room), now);
@@ -1228,6 +1237,15 @@ export class RoomManager {
           (p) => p.playerId === client.playerId,
         );
         const clientTankRules = room.match.runtime.fleetSystem.getTank(client.tankId)?.rules;
+        const tankAck = room.match.runtime.fleetSystem.getTank(client.tankId)?.ackState();
+        const localAck = tankAck
+          ? {
+              playerId: client.playerId,
+              ...tankAck,
+              impulseSeq:
+                room.match.opState.perTankImpulseSeq.get(client.tankId) ?? 0,
+            }
+          : undefined;
         const hordeBlock = tracker.track(
           room.match.state.enemies,
           room.match.state.time,
@@ -1242,6 +1260,7 @@ export class RoomManager {
           ...base,
           localOffer: playerState?.progression.activeUpgradeSelection ?? null,
           movement: clientTankRules?.movementBlock(),
+          localAck,
           state: {
             ...room.match.state,
             enemies: [],
@@ -1276,7 +1295,20 @@ export class RoomManager {
       ...(hordeBlock ? { horde: hordeBlock } : {}),
       ...(hordeBlock ? { stage: stageViewFor(room.match) } : {}),
     };
-    this.broadcastSerialized(room, msg);
+    for (const client of this.clients.values()) {
+      if (client.room !== room || !client.socket) continue;
+      if (!room.players.some((p) => p.sessionId === client.sessionId)) continue;
+      const tankAck = room.match.runtime.fleetSystem.getTank(client.tankId)?.ackState();
+      const localAck = tankAck
+        ? {
+            playerId: client.playerId,
+            ...tankAck,
+            impulseSeq:
+              room.match.opState.perTankImpulseSeq.get(client.tankId) ?? 0,
+          }
+        : undefined;
+      this.send(client, { ...msg, localAck });
+    }
   }
 
   private broadcastImpulse(room: Room, impulse: TankImpulseWire): void {

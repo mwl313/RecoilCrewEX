@@ -273,6 +273,18 @@ export interface SnapshotMessage extends ProtocolEnvelope {
   horde?: HordeSnapshotBlock;
   /** Core Loop 06 M11: stage/wave HUD state for enforced horde matches. */
   stage?: HordeStageView;
+  /** C1: per-client local acknowledgement block (fleet rooms). */
+  localAck?: LocalAckBlock;
+}
+
+/** C1: per-client prediction acknowledgement state (never cross-tank). */
+export interface LocalAckBlock {
+  playerId: string;
+  tankId: TankId;
+  driverInputSeq: number;
+  gunnerInputSeq: number;
+  actionSeq: number;
+  impulseSeq: number;
 }
 
 export interface JoinedMessage extends ProtocolEnvelope {
@@ -304,6 +316,8 @@ export interface TankImpulseMessage extends ProtocolEnvelope {
   impulseSeq: number;
   opSeq: number;
   simulationTick: number;
+  /** C1: mandatory owning tank; clients filter before local prediction. */
+  tankId: TankId;
   source: 'recoil' | 'cannon' | 'mg' | 'external';
   sourceActionSeq?: number;
   deltaVx: number;

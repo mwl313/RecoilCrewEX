@@ -1,4 +1,5 @@
 import { NET_TUNING } from '../net/tuning';
+import type { PlayerId, TankId } from '../fleet/ownership';
 
 /**
  * Unified operation log shared by the server and clients. Every applied
@@ -14,6 +15,10 @@ export interface OpEntry {
   k: OpKind;
   /** Kind-specific sequence: driver input seq for 'd', impulseSeq for 'i'. */
   s: number;
+  /** C1: owning tank (identity for replay scoping). */
+  tankId?: TankId;
+  /** C1: owning player where known (statistics/ack scoping). */
+  playerId?: PlayerId;
 }
 
 export interface NetcodeOpState {
@@ -21,16 +26,30 @@ export interface NetcodeOpState {
   lastDriverInputSeq: number;
   lastGunnerInputSeq: number;
   lastImpulseSeq: number;
+  /** C1: impulse acknowledgement per tank. */
+  perTankImpulseSeq: Map<TankId, number>;
   ops: OpEntry[];
 }
 
 export function createNetcodeOpState(): NetcodeOpState {
-  return { opSeq: 0, lastDriverInputSeq: 0, lastGunnerInputSeq: 0, lastImpulseSeq: 0, ops: [] };
+  return {
+    opSeq: 0,
+    lastDriverInputSeq: 0,
+    lastGunnerInputSeq: 0,
+    lastImpulseSeq: 0,
+    perTankImpulseSeq: new Map(),
+    ops: [],
+  };
 }
 
-export function recordOp(state: NetcodeOpState, k: OpKind, s: number): number {
+export function recordOp(
+  state: NetcodeOpState,
+  k: OpKind,
+  s: number,
+  identity?: { tankId?: TankId; playerId?: PlayerId },
+): number {
   const o = ++state.opSeq;
-  state.ops.push({ o, k, s });
+  state.ops.push({ o, k, s, ...identity });
   if (state.ops.length > NET_TUNING.queues.serverOpLog) state.ops.shift();
   return o;
 }

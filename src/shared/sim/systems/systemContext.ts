@@ -70,8 +70,6 @@ export interface SystemContext {
   impulseEvents: TankImpulseWire[];
   /** Server simulation tick that produced the current state. */
   simTick: number;
-  /** Gunner actionSeq awaiting its authoritative weapon impulse. */
-  pendingActionSeq: number | undefined;
   /** Per-match authoritative tank ownership (fleet M01 identity). */
   ownership: MatchOwnership;
   /** Resolve station ownership for a specific tank id. */
@@ -120,7 +118,9 @@ export function pushEvent(
     x,
     y,
     z,
-    tankId: ctx.ownership.tankId,
+    // Events belong to the currently stepping tank when known; never the
+    // primary compatibility tank by default in multi-tank simulation.
+    tankId: ctx.activeTankId ?? ctx.ownership.tankId,
     ...extra,
   });
 }
@@ -149,7 +149,6 @@ export function createSystemContext(
   ctx.opState = opState;
   ctx.impulseEvents = impulseEvents;
   ctx.simTick = simTick;
-  ctx.pendingActionSeq = undefined;
   ctx.ownership = ownership ?? createMatchOwnership();
   ctx.ownershipFor = (tankId: TankId) => ownershipForTank(ctx.ownership, tankId);
   ctx.activeTankId = null;

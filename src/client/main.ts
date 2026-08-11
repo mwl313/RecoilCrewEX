@@ -595,6 +595,7 @@ net.onMessage = (msg) => {
         movement: msg.movement as MovementRulesBlock | undefined,
         sectors,
         localOffer: msg.localOffer as never,
+        localAck: msg.localAck as never,
       });
       break;
     }

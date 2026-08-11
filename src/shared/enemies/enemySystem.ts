@@ -352,6 +352,7 @@ export class EnemySystem {
       const def = this.defFor(e);
       if (!isMonster(def) || def.attack.type !== 'melee') continue;
       const target = enemyTargetBody(this.ctx, e);
+      if (!target) continue;
       const targetId = e.targetTankId ?? 0;
       const dx = target.x - e.x;
       const dz = target.z - e.z;
@@ -492,6 +493,7 @@ export class EnemySystem {
     const policy = this.lodPolicy();
     if (!policy) return 0;
     const t = enemyTargetBody(this.ctx, e);
+    if (!t) return 0;
     const d = Math.hypot(e.x - t.x, e.z - t.z);
     let tier = runtime.tier;
     if (tier === 0) {

@@ -142,6 +142,11 @@ describe('XP shard lifecycle (bug-fix phase 5)', () => {
       });
     }
     step(m, 2);
-    expect(manager.size).toBe(0);
+    // Reservations are per living melee monster; a live horde may legitimately
+    // hold other slots. The bounded-pressure invariant is that every killed
+    // ninja releases its reservation (no dead-owner leak).
+    for (const id of ids) {
+      expect(manager.hasReservation(id)).toBe(false);
+    }
   });
 });

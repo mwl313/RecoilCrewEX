@@ -17,6 +17,8 @@ import { machineGunShotInterval, resolveMachineGunRoundsPerSecond } from './mach
  */
 export class WeaponSystem {
   readonly behaviors: WeaponBehaviorRegistry;
+  /** Per-tank Gunner actionSeq awaiting authoritative weapon consumption. */
+  pendingActionSeq: number | undefined;
   private mgStart = false;
   private mgStop = false;
   private secondaryPressed = false;
@@ -34,6 +36,7 @@ export class WeaponSystem {
 
   /** Reset edge latches and burst bookkeeping (stale/clear input path). */
   clearActions(): void {
+    this.pendingActionSeq = undefined;
     this.loadout.clear();
     this.mgStart = false;
     this.mgStop = false;
@@ -53,6 +56,10 @@ export class WeaponSystem {
     if (edges.mgStop) this.mgStop = true;
     if (edges.secondaryPressed) this.secondaryPressed = true;
     if (edges.secondaryReleased) this.secondaryReleased = true;
+  }
+
+  setPendingActionSeq(seq: number | undefined): void {
+    this.pendingActionSeq = seq;
   }
 
   update(dt: number, input: GunnerInput): void {
@@ -117,7 +124,9 @@ export class WeaponSystem {
     if (held && tur.mgCooldown <= 0) {
       const resolvedRate = resolveMachineGunRoundsPerSecond(this.ctx.rules.resolver);
       tur.mgCooldown += machineGunShotInterval(resolvedRate);
-      this.behaviors.require(slot.definition.behaviorId).fire(this.ctx, slot.definition, slot.state);
+      const actionSeq = this.pendingActionSeq;
+      this.pendingActionSeq = undefined;
+      this.behaviors.require(slot.definition.behaviorId).fire(this.ctx, slot.definition, slot.state, { actionSeq });
       tur.mgFiring = true;
     } else if (!held) {
       tur.mgFiring = false;
@@ -188,12 +197,12 @@ export class WeaponSystem {
       if (slot.state.burstT >= weaponStat(slot.definition, 'weapon.burstSpacing', 0.12)) {
         slot.state.burstT = 0;
         slot.state.burstsRemaining--;
-        const actionSeq = this.ctx.pendingActionSeq;
+        const actionSeq = this.pendingActionSeq;
+        this.pendingActionSeq = undefined;
         this.behaviors.require(slot.definition.behaviorId).fire(this.ctx, slot.definition, slot.state, {
           actionSeq,
           chargeRatio: slot.state.burstChargeRatio,
         });
-        this.ctx.pendingActionSeq = undefined;
       }
     }
     slot.state.edgeDown = held;
@@ -215,10 +224,10 @@ export class WeaponSystem {
     slot.state.burstT = 0;
     slot.state.burstChargeRatio = chargeRatio;
     this.behaviors.require(slot.definition.behaviorId).fire(this.ctx, slot.definition, slot.state, {
-      actionSeq: this.ctx.pendingActionSeq,
+      actionSeq: this.pendingActionSeq,
       chargeRatio,
     });
-    this.ctx.pendingActionSeq = undefined;
+    this.pendingActionSeq = undefined;
   }
 
   private refreshChargeRatio(): void {

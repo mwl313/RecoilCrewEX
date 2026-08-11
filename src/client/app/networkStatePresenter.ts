@@ -10,6 +10,7 @@ import type { PredictionController } from './predictionController';
 import type { RenderWorld } from './renderWorld';
 import { RemoteEntityInterpolator, type RemoteFrame } from '../prediction/remoteInterpolator';
 import type { TankImpulseWire } from '../../shared/effects/tankImpulseSystem';
+import type { LocalAckBlock } from '../../shared/net/protocol';
 import type { DriverInput } from '../../shared/types';
 import type { OpEntry } from '../../shared/sim/opLog';
 import { netcodeMetrics } from '../netcode/netcodeMetrics';
@@ -114,6 +115,7 @@ export class NetworkStatePresenter {
     droppedTimeMs?: number;
     driftMs?: number;
     outboundBuffered?: number;
+    localAck?: LocalAckBlock;
   }): void {
     const t0 = performance.now();
     if (msg.seq <= this.snapBuffer.latestSeq) return;
@@ -149,11 +151,21 @@ export class NetworkStatePresenter {
       this.renderTime = msg.serverTime - 0.1;
     }
     this.updatePresentationMetrics(msg.serverTime);
-    this.deps.prediction.reconcile(msg.state, msg.lastProcessedDriverInputSeq, {
-      impulseAckSeq: msg.lastImpulseSeq,
-      opLog: msg.opLog,
+    const driverAck = msg.localAck?.driverInputSeq ?? msg.lastProcessedDriverInputSeq;
+    const impulseAck = msg.localAck?.impulseSeq ?? msg.lastImpulseSeq;
+    const opLog = msg.localAck
+      ? (msg.opLog ?? []).filter(
+          (op) => op.tankId === undefined || op.tankId === msg.localAck!.tankId,
+        )
+      : msg.opLog;
+    this.deps.prediction.reconcile(msg.state, driverAck, {
+      impulseAckSeq: impulseAck,
+      opLog,
     });
-    this.deps.prediction.reconcileTurret(msg.state, msg.lastProcessedGunnerInputSeq);
+    this.deps.prediction.reconcileTurret(
+      msg.state,
+      msg.localAck?.gunnerInputSeq ?? msg.lastProcessedGunnerInputSeq,
+    );
     netcodeMetrics.snapshotHandleMs = performance.now() - t0;
   }
 
@@ -174,6 +186,9 @@ export class NetworkStatePresenter {
 
   /** Exact tank impulse → both predictors apply immediately (once). */
   handleTankImpulse(wire: TankImpulseWire): void {
+    // C1: only the local tank's impulses enter local prediction; remote tank
+    // impulses are presented through authoritative snapshots.
+    if (wire.tankId !== undefined && wire.tankId !== this.deps.tankId()) return;
     this.deps.prediction.applyImpulse(wire);
   }
 

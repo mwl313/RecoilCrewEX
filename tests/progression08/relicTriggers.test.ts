@@ -21,9 +21,16 @@ describe('relic trigger effects (progression08)', () => {
     const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const hp = enemy.hp;
     const primary = m.fleetSystem.primary().weaponSystem.loadout.primary;
-    m.fleetSystem.primary().weaponSystem.behaviors
-      .require(primary.definition.behaviorId)
-      .fire(m.systems, primary.definition, primary.state);
+    // C1: weapon behaviors require an explicit active TankId; the legacy
+    // direct-fire seam establishes the sole tank's identity around the call.
+    m.systems.activeTankId = 0;
+    try {
+      m.fleetSystem.primary().weaponSystem.behaviors
+        .require(primary.definition.behaviorId)
+        .fire(m.systems, primary.definition, primary.state);
+    } finally {
+      m.systems.activeTankId = null;
+    }
     random.mockRestore();
     expect(hp - enemy.hp).toBeCloseTo(3.6);
 

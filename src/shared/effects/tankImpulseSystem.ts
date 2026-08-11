@@ -1,7 +1,7 @@
 import { recordOp, type NetcodeOpState } from '../sim/opLog';
 import type { SystemContext } from '../sim/systems/systemContext';
 import type { TankId } from '../fleet/ownership';
-import { tankBodyById } from '../fleet/combat';
+import { assertTankExists, tankBodyByIdOrNull } from '../fleet/combat';
 
 export type TankImpulseSource = 'recoil' | 'cannon' | 'mg' | 'external';
 
@@ -18,7 +18,7 @@ export interface TankImpulseWire {
   sourceId: string;
   kind: string;
   /** Stable owning tank id (fleet M04). */
-  tankId?: TankId;
+  tankId: TankId;
   sourceActionSeq?: number;
   deltaVx: number;
   deltaVy: number;
@@ -44,8 +44,8 @@ export interface TankImpulseSpec {
   horizontalSpeedCap?: number;
   launchThreshold?: number;
   sourceActionSeq?: number;
-  /** Stable owning tank id (defaults to the primary tank). */
-  tankId?: TankId;
+  /** Stable owning tank id (mandatory C1). */
+  tankId: TankId;
 }
 
 /**
@@ -59,7 +59,9 @@ export class TankImpulseSystem {
 
   apply(spec: TankImpulseSpec): TankImpulseWire {
     const opState: NetcodeOpState = this.ctx.opState;
-    const t = tankBodyById(this.ctx, spec.tankId);
+    assertTankExists(this.ctx, spec.tankId);
+    const t = tankBodyByIdOrNull(this.ctx, spec.tankId);
+    if (!t) throw new Error(`impulse targets missing tank ${String(spec.tankId)}`);
     const len = Math.hypot(spec.direction.x, spec.direction.y, spec.direction.z) || 1;
     const dx = spec.direction.x / len;
     const dy = spec.direction.y / len;
@@ -91,6 +93,7 @@ export class TankImpulseSystem {
       }
     }
     const impulseSeq = ++opState.lastImpulseSeq;
+    opState.perTankImpulseSeq.set(spec.tankId, impulseSeq);
     const opSeq = recordOp(opState, 'i', impulseSeq);
     const wire: TankImpulseWire = {
       impulseSeq,
