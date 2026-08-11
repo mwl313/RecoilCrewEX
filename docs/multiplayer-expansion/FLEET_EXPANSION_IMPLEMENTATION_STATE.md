@@ -4,8 +4,10 @@
 **Repository:** `mwl313/RecoilCrewEX` (local only; never push, never merge to main)  
 **Integration branch:** `codex/ex-fleet-expansion-long-horizon`  
 **Correction branch:** `codex/ex-fleet-correction-long-horizon`  
+**Finalization branch:** `codex/ex-fleet-correction-finalization-long-horizon`
 **Baseline SHA:** `0daeff0a5afaf5b14e6d5575322b9a176cd8295e` (main at start)
 **Correction start SHA:** `8114a6b54bab2d22193b9551c65f540009f2adc3`
+**Finalization start SHA:** `ba17da830c906ca0a3ba484d1fa362eb85257f56`
 
 This file is the durable cross-run memory for the fleet multiplayer expansion.
 Update it at the end of every milestone. The authoritative product
@@ -16,15 +18,44 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Status:** **CORRECTION REQUIRED** — the fleet foundation is preserved,
-  but the release-blocking ownership/authority defects in the full code audit
-  must be repaired before merge.
-- **Current phase:** C10 — Full qualification and release audit (complete)
+- **Status:** **FINALIZATION REQUIRED** — the correction branch preserved and
+  implemented the core fleet systems, but the finalization design and
+  progress audit identify remaining shared/primary authority couplings that
+  must be removed before merge.
+- **Current phase:** F0 — Authority and recovery state (complete; F1 next)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
   sequentially on `codex/ex-fleet-correction-long-horizon`, with a local
   commit and validation checkpoint after every phase. Do not merge or push.
+- **Overall goal (finalization):** execute finalization phases F0 through F7
+  sequentially on `codex/ex-fleet-correction-finalization-long-horizon`
+  (created from `ba17da8`), with a local commit and validation checkpoint
+  after every phase. Local only; never merge to main, never push.
+
+## Finalization authority hierarchy
+
+1. `docs/multiplayer-expansion/RECOILCREW_EX_FLEET_FINALIZATION_DESIGN.md`
+2. `docs/multiplayer-expansion/RECOILCREW_EX_FLEET_CORRECTION_DESIGN.md`
+3. `docs/multiplayer-expansion/RECOILCREW_EX_FLEET_CORRECTION_IMPLEMENTATION_PLAN.md`
+4. `docs/multiplayer-expansion/RECOILCREW_EX_CORRECTION_PROGRESS_AUDIT.md`
+5. Original `RECOILCREW_EX_FLEET_MULTIPLAYER_EXPANSION_DESIGN.md`, except
+   superseded progression/ownership sections
+6. `docs/UI_DESIGN_SYSTEM.md` (active visual grammar)
+7. Current code and tests
+
+## Finalization phase status
+
+| Phase | Status | Exit summary |
+| --- | --- | --- |
+| F0 Authority and recovery state | COMPLETE | finalization docs + state; baseline captured; no gameplay change |
+| F1 Isolated tank rules and archetypes | NOT STARTED | direct tank resolver; stat-domain audit; single archetype factor; per-tank rig/loadout; revision isolation |
+| F2 Tank-local relic runtime | NOT STARTED | source/target event identity; correct routing; per-tank capabilities/once-state/debuffs; indirect attribution; relic matrix |
+| F3 Live per-tank rewards | NOT STARTED | tank reward state; no global reward flow; layered hotkey input; auto-dismiss reveal; concurrent rewards |
+| F4 Netcode identity and protocol | NOT STARTED | mandatory op identity; server-filtered local op log; strict predictor filtering; protocol bump |
+| F5 Cannon/collision hardening | NOT STARTED | unified earliest TOI; target mass/resistance; full separation; high-speed sweeps |
+| F6 Compatibility and fleet UX | NOT STARTED | derived progression DTO; rig marker height; per-archetype binding; rematch vote; reconnect rewards |
+| F7 Full qualification | NOT STARTED | all gates; eight-layout browser matrix; soak; final report |
 
 ## Correction authority hierarchy
 
