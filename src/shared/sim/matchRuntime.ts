@@ -647,6 +647,10 @@ export class MatchRuntime {
     this.mode.stepAssistance();
     this.mode.stepCombo(dt);
     this.systems.progression.step(dt);
+    // F6: player progression fields are a derived view of the assigned
+    // tank's authoritative state; refresh once per step so HUD snapshots
+    // never serialize stale mirrors.
+    this.systems.progression.refreshPlayerProgressionViews();
     this.stepBarrels(dt);
     if (!this.stageEnforced) {
       this.results = this.mode.checkCompletion() ?? this.results;

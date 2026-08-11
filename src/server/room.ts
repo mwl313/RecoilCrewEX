@@ -115,6 +115,8 @@ export interface Room {
   ready: { driver: boolean; gunner: boolean };
   rematch: { driver: ModifierId | null; gunner: ModifierId | null };
   rematchModifier: ModifierId;
+  /** F6: connected-player rematch votes (all connected required). */
+  rematchVotes: Set<PlayerId>;
   /** Deterministic map seed index: 0 = first round, +1 per rematch. */
   matchIndex: number;
   /** Match-scoped generated arena (Phase 3). */
@@ -377,6 +379,7 @@ export class RoomManager {
       ready: { driver: false, gunner: false },
       rematch: { driver: null, gunner: null },
       rematchModifier: 'none',
+      rematchVotes: new Set(),
       matchIndex: 0,
       arenaSession: null,
       countdownT: 0,
@@ -798,9 +801,14 @@ export class RoomManager {
     }
     if (t === 'rematch') {
       if (room.phase !== 'results' || !client.role || !room.match) return;
-      // Results Rematch returns the whole connected crew to its existing
-      // lobby. The lobby Ready flow owns mutual consent and the next preload.
-      this.returnResultsToLobby(room);
+      // F6: rematch requires every connected non-spectator player to vote.
+      room.rematchVotes.add(client.playerId);
+      const required = room.players
+        .filter((p) => p.connected)
+        .map((p) => p.playerId);
+      if (required.every((playerId) => room.rematchVotes.has(playerId))) {
+        this.returnResultsToLobby(room);
+      }
       return;
     }
     if (t === 'assetReady') {
@@ -2019,6 +2027,7 @@ export class RoomManager {
     room.ready = { driver: false, gunner: false };
     room.rematch = { driver: null, gunner: null };
     room.rematchModifier = 'none';
+    room.rematchVotes.clear();
     room.roleSwap = null;
     for (const player of room.players) player.ready = false;
     room.lobbyRevision++;
@@ -2078,6 +2087,7 @@ export class RoomManager {
     }
     this.clients.delete(client.id);
     client.room = null;
+    room.rematchVotes.delete(client.playerId);
     client.socket?.close(1000, 'left');
     this.cancelCountdown(room, 'leave');
     room.lobbyRevision++;

@@ -312,6 +312,7 @@ export class ProgressionSystem {
       z: position?.z,
     });
     this.advanceProgressionFlow(Date.now());
+    this.refreshPlayerProgressionViews();
     if (result.gained > 0) {
       const body = entity.body;
       pushEvent(this.ctx, 'xpGained', body.x, body.y + 2.15, body.z, {
@@ -321,20 +322,19 @@ export class ProgressionSystem {
         deferUntilPlaying: this.ctx.state.matchFlow !== 'playing',
       });
     }
-    this.mirrorTankProgressionToPlayers(tankId);
   }
 
   /**
-   * C3 compatibility mirror: player state reflects the assigned tank's
-   * authoritative progression so legacy HUD/tests keep rendering. Never the
-   * source of truth.
+   * F6 derived view: player progression fields are refreshed from the
+   * assigned tank's authoritative state (called each simulation step and at
+   * serialization). They are never written by grant paths.
    */
-  private mirrorTankProgressionToPlayers(tankId: TankId): void {
-    const entity = this.ctx.state.fleet.tanks.find((t) => t.id === tankId);
-    if (!entity) return;
-    const prog = entity.progression;
+  refreshPlayerProgressionViews(): void {
+    const s = this.ctx.state;
     for (const player of this.ctx.state.fleet.players) {
-      if (player.assignment.tankId !== tankId) continue;
+      const entity = s.fleet.tanks.find((t) => t.id === player.assignment.tankId);
+      const prog = entity?.progression;
+      if (!prog) continue;
       player.progression.level = prog.level;
       player.progression.currentXp = prog.currentXp;
       player.progression.xpForNextLevel = prog.xpForNextLevel;
@@ -342,6 +342,27 @@ export class ProgressionSystem {
       player.progression.pendingLevelUps = prog.pendingLevelUps;
       player.progression.levelUpOffersCompleted = prog.levelUpOffersCompleted;
       player.progression.upgradeSummary = prog.upgradeSummary;
+      // Per-station offer view from the tank transaction.
+      const tx = prog.activeLevelUp;
+      if (tx && !tx.resolved) {
+        const station = player.assignment.station;
+        const role = station === 'solo' ? 'solo' : station;
+        const cards = tx.offers[role];
+        player.progression.activeUpgradeSelection = cards
+          ? {
+              offerId: tx.offerId,
+              level: tx.level,
+              role,
+              cards,
+              expiresAtWallMs: tx.expiresAtWallMs,
+              offerStartedAtWallMs: tx.offerStartedAtWallMs,
+              resolved: tx.resolved,
+              selectedIndex: tx.selections[role],
+            }
+          : undefined;
+      } else {
+        player.progression.activeUpgradeSelection = undefined;
+      }
     }
   }
 
@@ -420,7 +441,7 @@ export class ProgressionSystem {
       offerId,
       tankId: entity.id,
     });
-    this.mirrorTankLevelUpToPlayers(entity, transaction);
+    this.refreshPlayerProgressionViews();
     // Primary-player compatibility mirror keeps the classic single-player
     // presentation/tests working while tank offers become live.
     const primary = s.fleet.players[0];
@@ -542,8 +563,7 @@ export class ProgressionSystem {
       offerId: tx.offerId,
       tankId: entity.id,
     });
-    this.mirrorTankProgressionToPlayers(entity.id);
-    this.clearPlayerOfferMirrors(entity.id);
+    this.refreshPlayerProgressionViews();
     // Clear the primary mirror.
     if (s.fleet.players[0]?.assignment.tankId === entity.id) {
       s.teamProgression.activeSelection = null;
@@ -553,38 +573,6 @@ export class ProgressionSystem {
 
   private tankRulesFor(tankId: TankId) {
     return this.ctx.fleetSystem?.getTank(tankId)?.rules ?? null;
-  }
-
-  /** Legacy HUD mirror: per-station player selection view of a tank offer. */
-  private mirrorTankLevelUpToPlayers(
-    entity: MatchState['fleet']['tanks'][number],
-    tx: TankLevelUpTransaction,
-  ): void {
-    for (const player of this.ctx.state.fleet.players) {
-      if (player.assignment.tankId !== entity.id) continue;
-      const station = player.assignment.station;
-      const role = station === 'solo' ? 'solo' : station;
-      const cards = tx.offers[role];
-      if (!cards) continue;
-      player.progression.activeUpgradeSelection = {
-        offerId: tx.offerId,
-        level: tx.level,
-        role,
-        cards,
-        expiresAtWallMs: tx.expiresAtWallMs,
-        offerStartedAtWallMs: tx.offerStartedAtWallMs,
-        resolved: tx.resolved,
-        selectedIndex: tx.selections[role],
-      };
-    }
-  }
-
-  private clearPlayerOfferMirrors(tankId: TankId): void {
-    for (const player of this.ctx.state.fleet.players) {
-      if (player.assignment.tankId === tankId) {
-        player.progression.activeUpgradeSelection = undefined;
-      }
-    }
   }
 
   /** Legacy adapter: resolve a named player's station selection. */
@@ -1755,10 +1743,11 @@ export class ProgressionSystem {
   }
 
   /**
-   * F1 legacy adapter (classic single-player only): when the primary tank
-   * has no relic inventory of its own, seed it from the team relic mirror so
-   * legacy tests/UI resolve through the authoritative tank resolver. This is
-   * explicitly named and is removed when the team mirror is deleted (F6).
+   * F6 explicit legacy adapter (classic single-player only): when the
+   * primary tank has no relic inventory of its own, seed it from the team
+   * relic projection so legacy tests/UI resolve through the authoritative
+   * tank resolver. Acquisition always writes the tank inventory first; this
+   * adapter is derived, never authority, and carries removal tracking.
    */
   private mirrorTeamRelicStacksToPrimaryTank(): void {
     const s = this.ctx.state;

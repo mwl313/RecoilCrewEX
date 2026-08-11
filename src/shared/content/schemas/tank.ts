@@ -21,6 +21,8 @@ export const tankRigSchema = z
     cameraAnchorLocal: vec3.optional(),
     /** Local forward axis of the chassis/barrel (default +Z). */
     forwardAxis: vec3.optional(),
+    /** F6: authored world-space marker height above the chassis origin. */
+    identityMarkerHeight: positiveNumber.optional(),
     socketBindings: z
       .object({
         turretPivotNode: z.string().optional(),

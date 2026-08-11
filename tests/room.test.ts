@@ -269,8 +269,10 @@ describe('full round and rematch', () => {
     expect(resultsMsg.results).toBeDefined();
     expect(resultsMsg.results.score).toBeGreaterThanOrEqual(0);
 
-    // Either results-screen Rematch returns the connected room to its lobby.
+    // F6: rematch requires every connected player to vote.
     manager.handle(a, { t: 'rematch', modifier: 'none' });
+    expect(room.phase).toBe('results');
+    manager.handle(b, { t: 'rematch', modifier: 'none' });
     expect(room.phase).toBe('lobby');
     expect(room.match).toBeNull();
     expect(room.players.every((player) => !player.ready)).toBe(true);

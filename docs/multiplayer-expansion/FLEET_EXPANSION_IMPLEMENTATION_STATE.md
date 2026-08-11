@@ -18,12 +18,11 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Status:** **FINALIZATION REQUIRED** — the correction branch preserved and
-  implemented the core fleet systems, but the finalization design and
-  progress audit identify remaining shared/primary authority couplings that
-  must be removed before merge.
-- **Current phase:** F5 — Cannon collision and allied tank physics hardening
-  (complete; F6 next)
+- **Status:** **FINALIZATION IN PROGRESS** — the correction branch preserved
+  and implemented the core fleet systems; F0–F6 finalization phases are
+  complete locally. F7 (full qualification and release audit) is next.
+- **Current phase:** F6 — Compatibility removal and fleet UX finishing
+  (complete; F7 next)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
@@ -55,7 +54,7 @@ the authoritative engineering methodology is
 | F3 Live per-tank rewards | COMPLETE (`571d0e7`) | tank reward state; no global reward flow; layered hotkey input; auto-dismiss reveal; concurrent rewards |
 | F4 Netcode identity and protocol | COMPLETE (`42a9e6e`) | mandatory op identity; server-filtered local op log; strict predictor filtering; protocol bump |
 | F5 Cannon/collision hardening | COMPLETE | unified earliest TOI; target mass/resistance; full separation; high-speed sweeps |
-| F6 Compatibility and fleet UX | NOT STARTED | derived progression DTO; rig marker height; per-archetype binding; rematch vote; reconnect rewards |
+| F6 Compatibility and fleet UX | COMPLETE | derived progression DTO; rig marker height; per-archetype binding; rematch vote; reconnect rewards |
 | F7 Full qualification | NOT STARTED | all gates; eight-layout browser matrix; soak; final report |
 
 ## Correction authority hierarchy

@@ -1234,11 +1234,15 @@ export class GameClient {
       return;
     }
     const specs: Array<{ tankId: number; x: number; y: number; z: number; desiredPx: number; reduced?: boolean }> = [];
+    // F6: marker anchor resolves from authored rig metadata first, then the
+    // shared rig fallback; measured model bounds are a future refinement.
+    const markerHeight =
+      this.tankRig.rigDefinition.identityMarkerHeight ?? 2.3;
     if (renderTank) {
       specs.push({
         tankId: this.tankId,
         x: renderTank.x,
-        y: renderTank.y + 2.3,
+        y: renderTank.y + markerHeight,
         z: renderTank.z,
         desiredPx: 20,
         reduced: renderTank.deadT > 0,
@@ -1249,7 +1253,7 @@ export class GameClient {
       specs.push({
         tankId: view.tankId,
         x: view.body.x,
-        y: view.body.y + 2.3,
+        y: view.body.y + markerHeight,
         z: view.body.z,
         desiredPx: 26,
         reduced: view.body.deadT > 0,
