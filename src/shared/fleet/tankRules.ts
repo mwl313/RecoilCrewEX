@@ -20,6 +20,9 @@ import { archetypeById } from './archetypes';
 export class TankRulesRuntime {
   readonly tankId: TankId;
   readonly archetypeId: string;
+  /** C9: bound tank/loadout definitions from the archetype registry. */
+  readonly tankDefinitionId: string;
+  readonly loadoutDefinitionId: string;
   /** C2: genuinely independent per-tank resolver (never the match resolver). */
   readonly resolver: StatResolver;
   private readonly matchRules: MatchRules;
@@ -33,6 +36,9 @@ export class TankRulesRuntime {
     this.tankId = tankId;
     this.archetypeId = archetypeId;
     this.matchRules = matchRules;
+    const archetype = archetypeById(archetypeId);
+    this.tankDefinitionId = archetype?.tankDefinitionId ?? matchRules.tank.id;
+    this.loadoutDefinitionId = archetype?.loadoutDefinitionId ?? matchRules.loadout.id;
     this.resolver = matchRules.createTankResolver();
     this.resolver.onChange = (stat) => {
       this.tankRulesRev++;
@@ -41,7 +47,6 @@ export class TankRulesRuntime {
       this.configCache = null;
       this.movementCache = null;
     };
-    const archetype = archetypeById(archetypeId);
     if (archetype) {
       const source = `archetype:${tankId}:${archetypeId}`;
       for (const modifier of archetype.modifiers) {

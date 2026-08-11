@@ -19,8 +19,8 @@ the authoritative engineering methodology is
 - **Status:** **CORRECTION REQUIRED** — the fleet foundation is preserved,
   but the release-blocking ownership/authority defects in the full code audit
   must be repaired before merge.
-- **Current phase:** C8 — Allied collision hardening and fleet lifecycle
-  (complete; C9 next)
+- **Current phase:** C9 — Live rewards, per-client horde relevance, and
+  archetype binding (complete; C10 next)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
@@ -51,8 +51,8 @@ upgrades player-owned. Progression is tank-owned (`TankId`).
 | C5 Overhead triangular marker | COMPLETE (`a7a30bb`) | one identity-color marker per multiplayer tank |
 | C6 Tank-local relic runtime | COMPLETE (`0cc4c61`) | per-tank projector/triggers/capabilities; target-aware effects |
 | C7 Allied cannon | COMPLETE (`6af526e`) | allied shell collision; friendlyCannon 0.5×; target shield; full knockback |
-| C8 Collision + fleet lifecycle | COMPLETE | corrected solver; disable/repair/defeat state |
-| C9 Live rewards, horde, archetypes | NOT STARTED | tank reward flow; per-client relevance everywhere; complete archetypes |
+| C8 Collision + fleet lifecycle | COMPLETE (`ec680e6`) | corrected solver; disable/repair/defeat state |
+| C9 Live rewards, horde, archetypes | COMPLETE | tank reward flow; per-client relevance everywhere; complete archetypes |
 | C10 Qualification and release audit | NOT STARTED | full gates; classification; final report |
 
 ## Milestone status
@@ -521,6 +521,14 @@ implementation report.
 - C8: `npm test` — 219/226 files PASS, 1666/1674 tests PASS (documented
   pre-existing baseline failures plus the known `chargeScaling` flake; no
   new regressions).
+- C9: per-client horde relevance for every fleet layout; fleet-aware sector
+  update/materialization; archetype tank/loadout definition bindings exposed
+  and validated; server-derived reward owner (C3) with live upgrade input.
+- C9: `npx tsc --noEmit` — PASS; `npm run build` — PASS (no generated file
+  changed).
+- C9: `npm test` — 219/226 files PASS, 1667/1675 tests PASS (documented
+  pre-existing baseline failures plus the known `chargeScaling` flake; no
+  new regressions).
 
 ### C1 pre-existing failure status (reproduced at C0 in an isolated worktree)
 
@@ -560,9 +568,11 @@ C6 — Complete tank-local relic projection and triggers: per-tank relic
 C7 — Allied cannon impact, damage, and knockback: cannon shells sweep allied
 C8 — Harden allied tank collision and fleet lifecycle: per-archetype
 C9 — Live rewards, per-client horde relevance, and archetype completion:
-gameplay + reward input layers; tank offer selection; per-client relevance
-for every layout; fleet-aware materialization; real archetype
-definition/loadout/rig/footprint/mass bindings.
+C10 — Full qualification and release audit: run all automated gates, focused
+fleet suites, and the Playwright browser matrix; classify every remaining
+`state.tank`/`state.turret`/`fleet.tanks[0]`/`PlayerProgressionState`/
+`addPlayerXp`/`pendingActionSeq`/`ctx.ownership.tankId` occurrence; write the
+final correction implementation report.
 
 ## Authoritative files
 

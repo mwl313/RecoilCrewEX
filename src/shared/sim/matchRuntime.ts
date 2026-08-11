@@ -630,8 +630,17 @@ export class MatchRuntime {
     this.systems.xpShards.update(dt);
     if (this.systems.horde && this.stageEnforced) {
       this.systems.horde.step(dt);
-      this.systems.hordeSectors.update(dt, s.tank.x, s.tank.z);
-      this.systems.hordeSectors.materialize(s.tank.x, s.tank.z);
+      // C9: sector update/materialization considers the full fleet (all
+      // living tanks), never only the primary compatibility tank.
+      const living = this.fleetSystem.livingTanks();
+      const centers =
+        living.length > 0
+          ? living.map((tank) => ({ x: tank.body.x, z: tank.body.z }))
+          : [{ x: s.tank.x, z: s.tank.z }];
+      for (const center of centers) {
+        this.systems.hordeSectors.update(dt, center.x, center.z);
+        this.systems.hordeSectors.materialize(center.x, center.z);
+      }
     } else {
       this.systems.spawnDirector.step(dt);
     }

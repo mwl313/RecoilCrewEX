@@ -1144,8 +1144,11 @@ export class RoomManager {
       hordeDef && hordeDef.enforceStage === true && room.match.runtime.systems.horde
         ? new HordeReplicationTracker(room.match.runtime.systems.horde.resolved.policies.replication)
         : null;
+    // C9: per-client horde relevance for EVERY fleet layout (not only the
+    // two-solo development preset). Each client tiers/receives enemies from
+    // its own assigned tank's position.
     room.perClientHorde =
-      twoSolo && room.hordeReplication && room.match.runtime.systems.horde
+      room.hordeReplication && room.match.runtime.systems.horde
         ? new Map(
             room.players.map((p) => [
               p.playerId,

@@ -14,6 +14,25 @@ const pack = loadContentPackFromFilesystem('content');
 const world = createStaticArenaWorld();
 
 describe('tank archetypes (M10)', () => {
+  it('C9: tank rules expose the archetype-bound tank/loadout definition ids', () => {
+    const assignments: PlayerAssignment[] = [
+      { playerId: 'p1', tankId: 0, station: 'solo' },
+    ];
+    const m = new Match(
+      'c9-archetype-bind',
+      'none',
+      pack,
+      world,
+      'mode.mainStage',
+      assignments,
+      new Map([[0, 'archetype.vanguard']]),
+    );
+    const rules = m.runtime.fleetSystem.getTank(0)!.rules;
+    expect(rules.tankDefinitionId).toBe('tank.default');
+    expect(rules.loadoutDefinitionId).toBe('loadout.default');
+    expect(rules.archetypeId).toBe('archetype.vanguard');
+  });
+
   it('registry is valid against resolved content and offers sidegrades', () => {
     const errors = validateArchetypeRegistry(
       (id) => {
