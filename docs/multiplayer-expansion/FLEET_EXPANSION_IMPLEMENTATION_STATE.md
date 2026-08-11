@@ -19,8 +19,7 @@ the authoritative engineering methodology is
 - **Status:** **CORRECTION REQUIRED** — the fleet foundation is preserved,
   but the release-blocking ownership/authority defects in the full code audit
   must be repaired before merge.
-- **Current phase:** C9 — Live rewards, per-client horde relevance, and
-  archetype binding (complete; C10 next)
+- **Current phase:** C10 — Full qualification and release audit (complete)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
@@ -52,8 +51,8 @@ upgrades player-owned. Progression is tank-owned (`TankId`).
 | C6 Tank-local relic runtime | COMPLETE (`0cc4c61`) | per-tank projector/triggers/capabilities; target-aware effects |
 | C7 Allied cannon | COMPLETE (`6af526e`) | allied shell collision; friendlyCannon 0.5×; target shield; full knockback |
 | C8 Collision + fleet lifecycle | COMPLETE (`ec680e6`) | corrected solver; disable/repair/defeat state |
-| C9 Live rewards, horde, archetypes | COMPLETE | tank reward flow; per-client relevance everywhere; complete archetypes |
-| C10 Qualification and release audit | NOT STARTED | full gates; classification; final report |
+| C9 Live rewards, horde, archetypes | COMPLETE (`951f133`) | tank reward flow; per-client relevance everywhere; complete archetypes |
+| C10 Qualification and release audit | COMPLETE | full gates; classification; final report |
 
 ## Milestone status
 
@@ -529,6 +528,13 @@ implementation report.
 - C9: `npm test` — 219/226 files PASS, 1667/1675 tests PASS (documented
   pre-existing baseline failures plus the known `chargeScaling` flake; no
   new regressions).
+- C10: all mandated gates PASS (`tsc`, `npm run build`, `npm test`,
+  `test:netcode`, `test:progression`, `test:horde`, `test:lobby`).
+- C10: Playwright correction gate — `fleet-identity-markers` (2/2) +
+  `fleet-two-solo` (1/1) PASS.
+- C10: occurrence audit performed and classified in the final report;
+  remaining legacy anchors are documented (no fleet-critical hidden
+  fallbacks).
 
 ### C1 pre-existing failure status (reproduced at C0 in an isolated worktree)
 

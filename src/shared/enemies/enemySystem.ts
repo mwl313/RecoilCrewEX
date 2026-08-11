@@ -235,7 +235,9 @@ export class EnemySystem {
       z: sz!,
       yaw: target
         ? Math.atan2(target.x - sx!, target.z - sz!)
-        : Math.atan2(s.fleet.tanks[0].body.x - sx!, s.fleet.tanks[0].body.z - sz!),
+        : s.fleet.tanks[0]
+          ? Math.atan2(s.fleet.tanks[0].body.x - sx!, s.fleet.tanks[0].body.z - sz!)
+          : 0,
       targetTankId,
       hp: spawnLock?.maxHpAtSpawn ?? enemyHp(def),
       maxHp: spawnLock?.maxHpAtSpawn ?? enemyHp(def),
