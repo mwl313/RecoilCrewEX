@@ -18,7 +18,7 @@
   "relic.relic_double_jump.name": "DOUBLE JUMP",
   "relic.relic_double_jump.description": "Gain one additional jump.",
   "relic.relic_friendly_shield.name": "FRIENDLY SHIELD",
-  "relic.relic_friendly_shield.description": "Reduce Cannon self-damage by 50% per stack.\nAt two stacks, Cannon self-damage is completely negated.",
+  "relic.relic_friendly_shield.description": "Reduce self and allied cannon blast damage by 50% per stack. Knockback is never reduced.\nAt two stacks, cannon blast damage is completely negated.",
   "relic.relic_glass_cannon.name": "GLASS CANNON",
   "relic.relic_glass_cannon.description": "Deal 20% more damage, but take 15% more damage.",
   "relic.relic_ground_pound.name": "GROUND POUND",

@@ -48,6 +48,8 @@
   "maxSubsteps": 8,
   "reverseSteerMult": 0.7,
   "maxIntegrity": 100,
+  "mass": 1,
+  "knockbackResistance": 1,
   "respawnTime": 3,
   "shieldTime": 2,
   "autoRightTime": 1.2,

@@ -102,6 +102,8 @@ export const tankSchema = z.object({
   maxSubsteps: positiveInt,
   reverseSteerMult: nonNegativeNumber,
   maxIntegrity: positiveNumber,
+  mass: positiveNumber.optional(),
+  knockbackResistance: nonNegativeNumber.optional(),
   respawnTime: nonNegativeNumber,
   shieldTime: nonNegativeNumber,
   autoRightTime: nonNegativeNumber,

@@ -82,6 +82,8 @@ export function legacyGameConfigFromContent(pack: ContentPack, modeId = pack.mod
       maxSubsteps: tank.maxSubsteps,
       reverseSteerMult: tank.reverseSteerMult,
       maxIntegrity: tank.maxIntegrity,
+      mass: tank.mass ?? 1,
+      knockbackResistance: tank.knockbackResistance ?? 1,
       respawnTime: tank.respawnTime,
       shieldTime: tank.shieldTime,
       autoRightTime: tank.autoRightTime,

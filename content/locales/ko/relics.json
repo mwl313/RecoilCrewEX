@@ -18,7 +18,7 @@
   "relic.relic_double_jump.name": "이단 점프",
   "relic.relic_double_jump.description": "점프를 한 번 더 사용할 수 있습니다.",
   "relic.relic_friendly_shield.name": "아군 보호막",
-  "relic.relic_friendly_shield.description": "중첩마다 주포 자가 피해가 50% 감소합니다.\n두 번 중첩하면 주포 자가 피해를 완전히 무시합니다.",
+  "relic.relic_friendly_shield.description": "중첩마다 자가 및 아군 주포 폭발 피해가 50% 감소합니다. 넉백은 감소하지 않습니다.\n두 번 중첩하면 주포 폭발 피해를 완전히 무시합니다.",
   "relic.relic_glass_cannon.name": "유리 대포",
   "relic.relic_glass_cannon.description": "주는 피해가 20% 증가하지만 받는 피해도 15% 증가합니다.",
   "relic.relic_ground_pound.name": "지면 강타",

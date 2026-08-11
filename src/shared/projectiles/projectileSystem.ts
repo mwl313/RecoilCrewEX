@@ -1,6 +1,6 @@
 import { dist, dist2, pointInBox } from '../math';
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
-import type { ShellCombatPayload, ShellState } from '../types';
+import type { ShellCombatPayload, ShellState, TankState } from '../types';
 import type { PlayerId, TankId } from '../fleet/ownership';
 import { livingTankBodies, tankIdOfBody } from '../fleet/combat';
 import type { CombatAttribution } from '../fleet/attribution';
@@ -198,14 +198,31 @@ export class ProjectileSystem {
       sh.y = end.y;
       sh.z = end.z;
       if (sh.kind === 'cannon') {
-        // C7: swept allied tank hurt-volume collision runs before
-        // ground/obstacle/enemy finalization so a shell never passes through
-        // an allied tank. The owner is ignored (launch grace; its blast
-        // self-splash is resolved separately).
+        // F5: unified earliest-contact collision. World/ground and allied
+        // tank candidates are compared by time of impact; world wins an
+        // equal-time tie so an ally behind a wall is never hit. The owner is
+        // excluded only while the shell is inside its hurt volume (launch
+        // grace); other allies are valid immediately.
         const projectileRadius = 0.7;
-        let allyToi: number | undefined;
+        let bestToi = Number.POSITIVE_INFINITY;
+        let bestKind: 'world' | 'ally' | null = null;
+        const worldToi = firstWorldProjectileImpactToi(
+          this.ctx.world,
+          start,
+          end,
+          projectileRadius,
+        );
+        if (worldToi !== undefined) {
+          bestToi = worldToi;
+          bestKind = 'world';
+        }
         for (const t of livingTankBodies(this.ctx)) {
-          if (t.tankId === sh.ownerTankId) continue;
+          if (
+            t.tankId === sh.ownerTankId &&
+            this.shellInsideOwnerVolume(start, t, sh)
+          ) {
+            continue;
+          }
           const capsule = resolveTankHurtCapsule(t);
           const toi = segmentVerticalCapsuleFirstToi(
             start,
@@ -213,12 +230,17 @@ export class ProjectileSystem {
             capsule,
             sh.tankHitRadius ?? projectileRadius,
           );
-          if (toi !== undefined && (allyToi === undefined || toi < allyToi)) {
-            allyToi = toi;
+          if (toi !== undefined && toi < bestToi - 1e-9) {
+            bestToi = toi;
+            bestKind = 'ally';
           }
         }
-        if (allyToi !== undefined) {
-          const impact = pointOnSegment(start, end, allyToi);
+        if (bestKind !== null) {
+          const impact = pointOnSegment(
+            start,
+            end,
+            Math.min(1, Math.max(0, bestToi)),
+          );
           sh.x = impact.x;
           sh.y = impact.y;
           sh.z = impact.z;
@@ -433,11 +455,15 @@ export class ProjectileSystem {
         const ivy = vertical;
         const len = Math.hypot(ivx, ivy, ivz);
         if (len <= 0.001) continue;
+        // F5: target tank physics — authored impulse × resistance ÷ mass.
+        const tankRules = this.ctx.fleetSystem?.getTank(ally.id)?.rules;
+        const mass = tankRules?.resolve('tank.mass') ?? 1;
+        const resistance = tankRules?.resolve('tank.knockbackResistance') ?? 1;
         this.ctx.impulses.apply({
           sourceId: sh.weaponId ?? 'cannon',
           kind: 'cannon',
           direction: { x: ivx / len, y: ivy / len, z: ivz / len },
-          magnitude: len,
+          magnitude: len * (resistance / Math.max(0.001, mass)),
           yawImpulse: 0,
           rollImpulse: 0,
           verticalScale: 1,
@@ -464,5 +490,24 @@ export class ProjectileSystem {
       affectsTank: false,
       affectsEnemies: true,
     });
+  }
+
+  /** F5: owner launch grace — the owner is a valid target only after the
+   * shell exits its hurt volume. */
+  private shellInsideOwnerVolume(
+    point: { x: number; y: number; z: number },
+    owner: TankState,
+    sh: ShellState,
+  ): boolean {
+    const capsule = resolveTankHurtCapsule(owner);
+    const dx = point.x - owner.x;
+    const dz = point.z - owner.z;
+    const horizontal = Math.hypot(dx, dz);
+    const radius = capsule.radius + (sh.tankHitRadius ?? 0.7);
+    return (
+      horizontal <= radius &&
+      point.y >= owner.y - 0.2 &&
+      point.y <= capsule.segmentEndY + 0.4
+    );
   }
 }

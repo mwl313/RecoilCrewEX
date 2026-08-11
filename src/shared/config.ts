@@ -101,6 +101,10 @@ export interface GameConfig {
     /** Reverse steering strength multiplier (direction never flips). */
     reverseSteerMult: number;
     maxIntegrity: number;
+    /** F5: target mass for allied impulse response (Striker default 1). */
+    mass: number;
+    /** F5: knockback resistance multiplier (1 = full impulse). */
+    knockbackResistance: number;
     respawnTime: number;
     shieldTime: number;
     autoRightTime: number;
@@ -254,6 +258,8 @@ export const BASE_CONFIG: GameConfig = {
     maxSubsteps: 8,
     reverseSteerMult: 0.7,
     maxIntegrity: 100,
+    mass: 1,
+    knockbackResistance: 1,
     respawnTime: 3,
     shieldTime: 2,
     autoRightTime: 1.2,

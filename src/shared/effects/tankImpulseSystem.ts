@@ -81,9 +81,13 @@ export class TankImpulseSystem {
     if (t.grounded && deltaVy >= (spec.launchThreshold ?? Number.POSITIVE_INFINITY)) {
       t.grounded = false;
     }
-    // Shared horizontal safety cap (dash/recoil/MG stacking). Vertical
-    // velocity is never capped by this.
-    const hardCap = spec.horizontalSpeedCap ?? this.ctx.rules.config.tank.hardHorizontalSpeedCap;
+    // F5: horizontal safety cap resolves from the target tank's own rules
+    // (archetype-aware); vertical velocity is never capped by this.
+    const tankRules = this.ctx.fleetSystem?.getTank(spec.tankId)?.rules;
+    const hardCap =
+      spec.horizontalSpeedCap ??
+      tankRules?.resolve('tank.hardHorizontalSpeedCap') ??
+      this.ctx.rules.config.tank.hardHorizontalSpeedCap;
     if (hardCap > 0) {
       const speed = Math.hypot(t.vx, t.vz);
       if (speed > hardCap) {

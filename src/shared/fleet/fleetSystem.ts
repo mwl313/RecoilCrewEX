@@ -35,7 +35,7 @@ export class FleetSystem {
       tank.stepTank(dt);
       tank.weaponStep(dt, tank.getGunnerInput());
     }
-    this.separateTanks();
+    this.separateTanks(dt);
   }
 
   /**
@@ -43,7 +43,7 @@ export class FleetSystem {
    * deals damage, separation is forgiving, tangential motion is preserved,
    * and impulses are limited (design 31; corrected C8).
    */
-  private separateTanks(): void {
+  private separateTanks(dt: number): void {
     const tanks = [...this.tanks.values()];
     // C8: per-tank footprint radius (archetype/tank config) and inverse
     // mass from resolved max integrity.
@@ -68,11 +68,55 @@ export class FleetSystem {
           if (a.body.deadT > 0 || b.body.deadT > 0) continue;
           const ra = radiusFor(a);
           const rb = radiusFor(b);
-          const minDistance = (ra + rb) * 0.9;
+          // F5: full authored separation minus a tiny numerical skin; no
+          // persistent 10% overlap.
+          const minDistance = ra + rb - 0.05;
           const dx = b.body.x - a.body.x;
           const dz = b.body.z - a.body.z;
           const d = Math.hypot(dx, dz);
           if (d >= minDistance) continue;
+          const invA = 1 / massFor(a);
+          const invB = 1 / massFor(b);
+          const total = invA + invB;
+          // F5: swept high-speed crossing guard. When the relative motion
+          // could carry the pair through one another, resolve at the
+          // closest-approach time using reconstructed previous positions.
+          const prevAx = a.body.x - a.body.vx * dt;
+          const prevAz = a.body.z - a.body.vz * dt;
+          const prevBx = b.body.x - b.body.vx * dt;
+          const prevBz = b.body.z - b.body.vz * dt;
+          const relVx = (b.body.vx - a.body.vx) * dt;
+          const relVz = (b.body.vz - a.body.vz) * dt;
+          const relSpeed = Math.hypot(relVx, relVz);
+          if (relSpeed > 0.001 && relSpeed > minDistance * 0.5) {
+            const d0x = prevBx - prevAx;
+            const d0z = prevBz - prevAz;
+            const tClosest = Math.max(
+              0,
+              Math.min(1, -(d0x * relVx + d0z * relVz) / (relSpeed * relSpeed)),
+            );
+            const ax = prevAx + a.body.vx * dt * tClosest;
+            const az = prevAz + a.body.vz * dt * tClosest;
+            const bx = prevBx + b.body.vx * dt * tClosest;
+            const bz = prevBz + b.body.vz * dt * tClosest;
+            const sdx = bx - ax;
+            const sdz = bz - az;
+            const sd = Math.hypot(sdx, sdz);
+            if (sd < minDistance) {
+              let snx = sdx / (sd || 1);
+              let snz = sdz / (sd || 1);
+              if (sd <= 1e-6) {
+                const angle = ((a.tankId * 2.399963229728653) % (Math.PI * 2)) + Math.PI;
+                snx = Math.cos(angle);
+                snz = Math.sin(angle);
+              }
+              const sweptOverlap = minDistance - sd;
+              a.body.x -= snx * sweptOverlap * (invA / total);
+              a.body.z -= snz * sweptOverlap * (invA / total);
+              b.body.x += snx * sweptOverlap * (invB / total);
+              b.body.z += snz * sweptOverlap * (invB / total);
+            }
+          }
           let nx: number;
           let nz: number;
           if (d <= 1e-6) {
@@ -85,9 +129,6 @@ export class FleetSystem {
             nz = dz / d;
           }
           const overlap = minDistance - d;
-          const invA = 1 / massFor(a);
-          const invB = 1 / massFor(b);
-          const total = invA + invB;
           const pushA = overlap * (invA / total);
           const pushB = overlap * (invB / total);
           a.body.x -= nx * pushA;

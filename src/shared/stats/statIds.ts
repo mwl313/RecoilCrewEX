@@ -66,6 +66,8 @@ export const TANK_STAT_IDS = [
   'tank.maxSubsteps',
   'tank.reverseSteerMult',
   'tank.maxIntegrity',
+  'tank.mass',
+  'tank.knockbackResistance',
   'tank.respawnTime',
   'tank.shieldTime',
   'tank.autoRightTime',
