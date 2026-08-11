@@ -1118,6 +1118,7 @@ if (TEST_MODE) {
     tankId: () => localTankId,
     station: () => game?.getStation() ?? null,
     fleetViews: () => game?.fleetViewDiagnostics() ?? [],
+    markers: () => game?.markerDiagnostics() ?? [],
     create: () => net.send({ t: 'create' }),
     join: (code: string) => net.send({ t: 'join', code }),
     joinWithName: (code: string, name: string) => net.send({ t: 'join', code, displayName: name }),

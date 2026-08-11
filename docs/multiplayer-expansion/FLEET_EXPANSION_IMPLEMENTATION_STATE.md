@@ -19,8 +19,8 @@ the authoritative engineering methodology is
 - **Status:** **CORRECTION REQUIRED** — the fleet foundation is preserved,
   but the release-blocking ownership/authority defects in the full code audit
   must be repaired before merge.
-- **Current phase:** C4 — Tank identity colors and XP shard ownership
-  lifecycle (complete; C5 next)
+- **Current phase:** C5 — Multiplayer overhead triangular markers (complete;
+  C6 next)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
@@ -47,8 +47,8 @@ upgrades player-owned. Progression is tank-owned (`TankId`).
 | C1 Identity fallbacks and protocol authority | COMPLETE (`1aa04d8`) | invalid TankId fails safe; local acks; mandatory impulse tankId; Solo actions |
 | C2 Per-tank rules and weapon context | COMPLETE (`42fc19a`) | real per-tank resolver; WeaponFireContext; correct origin/recoil/ownership |
 | C3 Tank-owned progression | COMPLETE (`df11370`) | TankProgressionState; sourceTankId XP; paired Split offers; player stats only |
-| C4 Identity colors + XP shard lifecycle | COMPLETE | stable colors; locked→neutral shards; per-instance renderer |
-| C5 Overhead triangular marker | NOT STARTED | one identity-color marker per multiplayer tank |
+| C4 Identity colors + XP shard lifecycle | COMPLETE (`8764ff1`) | stable colors; locked→neutral shards; per-instance renderer |
+| C5 Overhead triangular marker | COMPLETE | one identity-color marker per multiplayer tank |
 | C6 Tank-local relic runtime | NOT STARTED | per-tank projector/triggers/capabilities; target-aware effects |
 | C7 Allied cannon | NOT STARTED | allied shell collision; friendlyCannon 0.5×; target shield; full knockback |
 | C8 Collision + fleet lifecycle | NOT STARTED | corrected solver; disable/repair/defeat state |
@@ -487,6 +487,14 @@ implementation report.
 - C4: `npm test` — 215/222 files PASS, 1646/1654 tests PASS (documented
   pre-existing baseline failures plus the known `chargeScaling` flake; no
   new regressions).
+- C5 focused: `tests/fleet/tankIdentityMarker.test.ts` — 4/4 PASS.
+- C5 browser: `e2e/fleet-identity-markers.spec.ts` — 2/2 PASS (2 solo and
+  4 solo tanks).
+- C5: `npx tsc --noEmit` — PASS; `npm run build` — PASS (no generated file
+  changed).
+- C5: `npm test` — 216/223 files PASS, 1650/1658 tests PASS (documented
+  pre-existing baseline failures plus the known `chargeScaling` flake; no
+  new regressions).
 
 ### C1 pre-existing failure status (reproduced at C0 in an isolated worktree)
 
@@ -522,9 +530,9 @@ C2 — True per-tank resolvers and explicit `WeaponFireContext`: every weapon
 C3 — Migrate progression authority from players to tanks: XP, level, queue,
 C4 — Tank identity colors and XP shard ownership lifecycle: stable
 C5 — Multiplayer overhead triangular markers: one camera-facing identity-
-colored triangle per active tank, shared palette/materials, screen-stable
-size, distance fade, disabled opacity, clean rematch/reconnect lifecycle,
-no Single Player markers.
+C6 — Complete tank-local relic projection and triggers: per-tank relic
+projector/modifiers/triggers/capabilities/once-only state; explicit
+source/target TankId for every effect; Friendly Shield target semantics.
 
 ## Authoritative files
 

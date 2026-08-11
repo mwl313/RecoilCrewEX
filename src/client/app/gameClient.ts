@@ -38,6 +38,8 @@ import { ProgressionOverlay } from '../progression/progressionOverlay';
 import { AggregateSectorRenderer, type AggregateSectorRecord } from '../enemies/aggregateSectorRenderer';
 import { resolveEnemyPresentation } from '../animation/enemyPresentationResolver';
 import { XpShardRenderer } from '../pickups/xpShardRenderer';
+import { TankIdentityMarkerRegistry } from '../presentation/tankIdentityMarkerRegistry';
+import { identityColorForTank } from '../../shared/fleet/tankIdentity';
 import { stageViewForMatch } from '../../shared/monsters/monsterStageView';
 import {
   resolveSelectedPreloadAssetIds,
@@ -132,6 +134,7 @@ export class GameClient {
   private relicInventoryRail: RelicInventoryRail | null = null;
   private readonly aggregateSectors: AggregateSectorRenderer;
   private readonly xpShards: XpShardRenderer;
+  private readonly tankIdentityMarkers: TankIdentityMarkerRegistry;
   private relicChestRenderer: RelicChestWorldRenderer | null = null;
   private preparedMonsterRunMatchId = '';
   private monsterRunPreparationGeneration = 0;
@@ -223,6 +226,7 @@ export class GameClient {
       (x, z) => this.arenaWorld.groundHeightAt(x, z),
     );
     this.xpShards = new XpShardRenderer(deps.world.scene);
+    this.tankIdentityMarkers = new TankIdentityMarkerRegistry(deps.world.scene);
   }
 
   /** Awaits assets, then builds the full client (called after load()). */
@@ -410,6 +414,20 @@ export class GameClient {
       y: rig.chassis.position.y,
       z: rig.chassis.position.z,
     }));
+  }
+
+  /** C5 test diagnostics: live identity marker poses and colors. */
+  markerDiagnostics(): Array<{ tankId: number; colorId: string; x: number; y: number; z: number }> {
+    return this.tankIdentityMarkers.markerIds().map((tankId) => {
+      const pos = this.tankIdentityMarkers.markerPosition(tankId)!;
+      return {
+        tankId,
+        colorId: identityColorForTank(tankId).id,
+        x: pos.x,
+        y: pos.y,
+        z: pos.z,
+      };
+    });
   }
 
   startOnline(role: Role): void {
@@ -790,6 +808,7 @@ export class GameClient {
   private resetState(): void {
     this.registry.reset();
     this.clearRemoteTankRigs();
+    this.tankIdentityMarkers.reset();
     this.presenter.reset();
     this.prediction.reset({ preserveSequences: this.session.kind === 'multiplayer' });
     this.aggregateSectors.reset();
@@ -1022,6 +1041,7 @@ export class GameClient {
     });
     if (frame && renderTank) this.presenter.syncWorld(frame, renderTank, dt);
     if (frame) this.syncRemoteTanks(frame);
+    if (frame) this.syncTankIdentityMarkers(frame, renderTank ?? null);
     if (this.presenter.latest) {
       const latest = this.presenter.latest;
       this.onFrame?.(latest);
@@ -1197,6 +1217,42 @@ export class GameClient {
       this.world.scene.remove(rig.chassis);
     }
     this.remoteTankRigs.clear();
+  }
+
+  /**
+   * C5: one camera-facing identity triangle per active multiplayer tank.
+   * Local markers use the predicted pose; remote markers follow the
+   * interpolated FleetTankView. Never rendered in Single Player.
+   */
+  private syncTankIdentityMarkers(frame: RemoteFrame, renderTank: TankState | null): void {
+    if (this.session.kind === 'singlePlayer') {
+      this.tankIdentityMarkers.sync([], this.cameras.activeCam.camera);
+      return;
+    }
+    const specs: Array<{ tankId: number; x: number; y: number; z: number; desiredPx: number; reduced?: boolean }> = [];
+    if (renderTank) {
+      specs.push({
+        tankId: this.tankId,
+        x: renderTank.x,
+        y: renderTank.y + 2.3,
+        z: renderTank.z,
+        desiredPx: 20,
+        reduced: renderTank.deadT > 0,
+      });
+    }
+    for (const view of frame.fleetTanks) {
+      if (view.tankId === this.tankId) continue;
+      specs.push({
+        tankId: view.tankId,
+        x: view.body.x,
+        y: view.body.y + 2.3,
+        z: view.body.z,
+        desiredPx: 26,
+        reduced: view.body.deadT > 0,
+      });
+    }
+    const totalTanks = new Set([this.tankId, ...frame.fleetTanks.map((v) => v.tankId)]).size;
+    this.tankIdentityMarkers.sync(totalTanks > 1 ? specs : [], this.cameras.activeCam.camera);
   }
 
   private sendInputs(): void {
@@ -1800,6 +1856,7 @@ export class GameClient {
   destroy(): void {
     this.running = false;
     this.clearRemoteTankRigs();
+    this.tankIdentityMarkers.dispose();
     this.monsterRunPreparationGeneration++;
     this.monsterRunPreparation = null;
     cancelAnimationFrame(this.raf);
