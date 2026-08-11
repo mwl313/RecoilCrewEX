@@ -72,7 +72,12 @@ export class XpShardSystem {
       if (d < collectRadius) {
         shard.collected = true;
         const ownerPlayerId = shard.ownerPlayerId ?? this.ctx.state.fleet.players[0]?.playerId ?? 'single';
-        this.ctx.progression?.addPlayerXp(ownerPlayerId, shard.value, shard.x, shard.y, shard.z);
+        const ownerTankId =
+          shard.ownerTankId ??
+          this.ctx.state.fleet.players.find((p) => p.playerId === ownerPlayerId)?.assignment.tankId;
+        if (ownerTankId !== undefined && ownerTankId !== null) {
+          this.ctx.progression?.addTankXp(ownerTankId, shard.value, shard.x, shard.y, shard.z);
+        }
         pushXpEvent(this.ctx, shard, shard.value);
         continue;
       }

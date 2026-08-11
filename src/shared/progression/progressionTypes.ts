@@ -60,6 +60,31 @@ export interface PlayerUpgradeSelection {
   selectedIndex: number | null;
 }
 
+/**
+ * C3: one authoritative tank level transaction. Solo tanks get one combined
+ * offer; Split tanks get paired Driver/Gunner offers that resolve into the
+ * same tank build. The tank level increments exactly once.
+ */
+export interface TankLevelUpTransaction {
+  tankId: number;
+  offerId: string;
+  level: number;
+  role: 'solo' | 'split';
+  offers: {
+    solo?: UpgradeCard[];
+    driver?: UpgradeCard[];
+    gunner?: UpgradeCard[];
+  };
+  selections: {
+    solo: number | null;
+    driver: number | null;
+    gunner: number | null;
+  };
+  expiresAtWallMs: number;
+  offerStartedAtWallMs: number;
+  resolved: boolean;
+}
+
 export interface ProgressionSelectionState {
   offerId: string;
   kind: 'upgrade' | 'relic';

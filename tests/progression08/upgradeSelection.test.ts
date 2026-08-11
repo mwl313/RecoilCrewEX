@@ -49,6 +49,8 @@ describe('authoritative live upgrade selection (M08 no pause)', () => {
     m.submitProgressionSelection('single', m.state.teamProgression.activeSelection!.offerId, 0);
     m.systems.progression.addXp(45);
     m.submitProgressionSelection('single', m.state.teamProgression.activeSelection!.offerId, 0);
-    expect(m.rules.resolver.modifierCount()).toBeGreaterThanOrEqual(2);
+    // C3: level-up modifiers land on the tank resolver, never the match.
+    expect(m.fleetSystem.primary().rules.resolver.modifierCount()).toBeGreaterThanOrEqual(2);
+    expect(m.rules.resolver.modifierSources().some((s) => s.startsWith('tankUpgrade:'))).toBe(false);
   });
 });

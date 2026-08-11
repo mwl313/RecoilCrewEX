@@ -1,7 +1,12 @@
-import type { MatchRules } from '../rules/matchRules';
 import { statModifier } from '../stats/statModifier';
 import type { LevelUpgradeStatSummary, UpgradeCard } from './progressionTypes';
 import type { ProgressionTelemetry } from './progressionTelemetry';
+import type { StatModifier } from '../stats/statModifier';
+
+/** Any authoritative stat-modifier sink (MatchRules or TankRulesRuntime). */
+export interface StatModifierSink {
+  addModifier(modifier: StatModifier): void;
+}
 
 /**
  * Level-up cards become individual stat modifiers. Percent upgrades use
@@ -9,22 +14,27 @@ import type { ProgressionTelemetry } from './progressionTelemetry';
  * add with stack=true.
  */
 export function applyUpgradeCard(
-  rules: MatchRules,
+  rules: StatModifierSink,
   offerId: string,
   card: UpgradeCard,
   telemetry: ProgressionTelemetry,
   summary?: LevelUpgradeStatSummary[],
-  playerId?: string,
+  owner?: { tankId?: number; playerId?: string; station?: 'driver' | 'gunner' | 'solo' },
 ): void {
-  const modifierId = playerId
-    ? `playerUpgrade:${playerId}:${offerId}:${card.cardId}`
-    : `upgrade.${offerId}.${card.cardId}`;
+  const modifierId = owner?.tankId !== undefined
+    ? `tankUpgrade:${owner.tankId}:${offerId}:${card.cardId}`
+    : owner?.playerId
+      ? `playerUpgrade:${owner.playerId}:${offerId}:${card.cardId}`
+      : `upgrade.${offerId}.${card.cardId}`;
+  const source = owner?.tankId !== undefined
+    ? `tankUpgrade:${owner.tankId}:${card.categoryId}`
+    : owner?.playerId
+      ? `playerUpgrade:${owner.playerId}:${card.categoryId}`
+      : `progression:level:${card.categoryId}`;
   for (const effect of card.rolledEffects) {
     rules.addModifier(
       statModifier(modifierId, effect.statId, effect.operation, effect.value, {
-        source: playerId
-          ? `playerUpgrade:${playerId}:${card.categoryId}`
-          : `progression:level:${card.categoryId}`,
+        source,
         priority: 40,
         stacking: 'stack',
         tags: ['levelUpgrade', card.categoryId],

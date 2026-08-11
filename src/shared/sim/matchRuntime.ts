@@ -54,7 +54,7 @@ import {
   ownershipForTank,
 } from '../fleet/ownership';
 import type { FleetMatchState } from '../fleet/state';
-import { createPlayerProgression, createRewardGuardState, createTankRelicState } from '../fleet/state';
+import { createPlayerProgression, createRewardGuardState, createTankProgression, createTankRelicState } from '../fleet/state';
 import { FleetSystem } from '../fleet/fleetSystem';
 import { defaultArchetypeId } from '../fleet/archetypes';
 
@@ -142,6 +142,7 @@ function initialState(
       ) as 'solo' | 'split',
       body,
       turret,
+      progression: createTankProgression(id),
       disabled: false,
       repairRemaining: 0,
       relics: createTankRelicState(),
@@ -325,6 +326,7 @@ export class MatchRuntime {
         }
       },
     });
+    this.systems.fleetSystem = this.fleetSystem;
     this.systems.startRewardGuard = (tankId, source) => this.startRewardGuard(tankId, source);
     this.systems.clearRewardGuard = (tankId) => {
       const entity = this.getFleetTank(tankId);
@@ -662,6 +664,16 @@ export class MatchRuntime {
     cardIndex: number,
   ): { accepted: boolean; reason?: string } {
     return this.systems.progression.submitPlayerSelection(playerId, offerId, cardIndex);
+  }
+
+  /** C3: resolve one station's selection on the authenticated tank. */
+  submitTankProgressionSelection(
+    tankId: TankId,
+    station: 'solo' | 'driver' | 'gunner',
+    offerId: string,
+    cardIndex: number,
+  ): { accepted: boolean; reason?: string } {
+    return this.systems.progression.submitTankSelection(tankId, station, offerId, cardIndex);
   }
 
   openProgressionChest(chestId: number, nowMs: number) {

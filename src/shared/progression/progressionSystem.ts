@@ -1,8 +1,7 @@
 import type { MatchRules } from '../rules/matchRules';
 import type { SystemContext } from '../sim/systems/systemContext';
 import type { EnemyState, MatchState } from '../types';
-import type { ProgressionRewardEvent, ProgressionSelectionState, ProgressionXpSource, RelicRewardOffer, RelicRollResult, TreasureChestSource, TreasureChestState, UpgradeCard } from './progressionTypes';
-import type { PlayerUpgradeSelection } from './progressionTypes';
+import type { ProgressionRewardEvent, ProgressionSelectionState, ProgressionXpSource, RelicRewardOffer, RelicRollResult, TankLevelUpTransaction, TreasureChestSource, TreasureChestState, UpgradeCard } from './progressionTypes';
 import type { SelectionRole } from './upgradeSelectionController';
 import { ProgressionRng } from './progressionRng';
 import { TeamExperienceSystem } from './teamExperienceSystem';
@@ -24,6 +23,7 @@ import { isCannonSelfDamage, isGunnerWeaponDamage } from '../damage/damageTypes'
 import { isWaveLeader, normalizedEnemyClass } from '../enemies/enemyClassification';
 import type { StageEvent } from '../stage/stageTypes';
 import { applyMaxIntegrityRewardRepair } from './maxIntegrityRewardRepair';
+import { repairForMaxIntegrityGain } from './maxIntegrityRewardRepair';
 import { pushEvent } from '../sim/systems/systemContext';
 import type { TankId } from '../fleet/ownership';
 import { archetypeFactorFor } from '../fleet/archetypes';
@@ -188,18 +188,33 @@ export class ProgressionSystem {
   // ------------------------------------------------------------ XP / flow
   addXp(value: number, x?: number, y?: number, z?: number): void {
     const primary = this.ctx.state.fleet.players[0]?.playerId ?? 'single';
-    this.grantPlayerXp(
-      primary,
+    const tankId = this.ownershipTankFor(primary);
+    if (!this.ctx.state.fleet.tanks.some((t) => t.id === tankId)) return;
+    this.grantTankXp(
+      tankId,
       value,
       'direct',
       x !== undefined && y !== undefined && z !== undefined ? { x, y, z } : undefined,
     );
   }
 
-  /** M07: personal XP entry point (owner-locked shard collection etc.). */
+  /** C3: authoritative per-tank XP entry point. */
+  addTankXp(tankId: TankId, value: number, x?: number, y?: number, z?: number): void {
+    this.grantTankXp(
+      tankId,
+      value,
+      'direct',
+      x !== undefined && y !== undefined && z !== undefined ? { x, y, z } : undefined,
+    );
+  }
+
+  /** Legacy adapter: routes a player XP request to the assigned tank. */
   addPlayerXp(playerId: string, value: number, x?: number, y?: number, z?: number): void {
-    this.grantPlayerXp(
-      playerId,
+    const tankId = this.ownershipTankFor(playerId);
+    const tank = this.ctx.state.fleet.tanks.find((t) => t.id === tankId);
+    if (!tank) return;
+    this.grantTankXp(
+      tankId,
       value,
       'direct',
       x !== undefined && y !== undefined && z !== undefined ? { x, y, z } : undefined,
@@ -243,37 +258,57 @@ export class ProgressionSystem {
     }
   }
 
-  /**
-   * M07: authoritative personal XP grant. Mirrors grantXp but credits only
-   * the owning player; never shared with fleet members.
-   */
-  private grantPlayerXp(
-    playerId: string,
+  /** C3: authoritative per-tank XP grant. */
+  private grantTankXp(
+    tankId: TankId,
     value: number,
     source: ProgressionXpSource,
     position?: { x: number; y: number; z: number },
   ): void {
     if (!this.isEnabled || value <= 0) return;
-    const result = this.teamXp.addPlayerXp(playerId, value);
+    const entity = this.ctx.state.fleet.tanks.find((t) => t.id === tankId);
+    if (!entity) return;
+    const result = this.teamXp.addTankXp(tankId, value);
     this.ctx.eventBus.emit('progressionEvent', {
       type: 'xpCollected',
       value: result.gained,
       source,
-      playerId,
+      tankId,
       x: position?.x,
       y: position?.y,
       z: position?.z,
     });
     this.advanceProgressionFlow(Date.now());
     if (result.gained > 0) {
-      const tank = this.ctx.state.fleet.tanks.find((t) => t.id === this.ownershipTankFor(playerId));
-      const body = tank?.body ?? this.ctx.state.tank;
+      const body = entity.body;
       pushEvent(this.ctx, 'xpGained', body.x, body.y + 2.15, body.z, {
         value: result.gained,
         kind: source,
-        playerId,
+        tankId,
         deferUntilPlaying: this.ctx.state.matchFlow !== 'playing',
       });
+    }
+    this.mirrorTankProgressionToPlayers(tankId);
+  }
+
+  /**
+   * C3 compatibility mirror: player state reflects the assigned tank's
+   * authoritative progression so legacy HUD/tests keep rendering. Never the
+   * source of truth.
+   */
+  private mirrorTankProgressionToPlayers(tankId: TankId): void {
+    const entity = this.ctx.state.fleet.tanks.find((t) => t.id === tankId);
+    if (!entity) return;
+    const prog = entity.progression;
+    for (const player of this.ctx.state.fleet.players) {
+      if (player.assignment.tankId !== tankId) continue;
+      player.progression.level = prog.level;
+      player.progression.currentXp = prog.currentXp;
+      player.progression.xpForNextLevel = prog.xpForNextLevel;
+      player.progression.totalXpCollected = prog.totalXpCollected;
+      player.progression.pendingLevelUps = prog.pendingLevelUps;
+      player.progression.levelUpOffersCompleted = prog.levelUpOffersCompleted;
+      player.progression.upgradeSummary = prog.upgradeSummary;
     }
   }
 
@@ -287,76 +322,85 @@ export class ProgressionSystem {
   tryStartLevelUp(nowMs: number): boolean {
     const s = this.ctx.state;
     if (!this.isEnabled || s.matchFlow !== 'playing' || s.phase !== 'running') return false;
-    // M08: level-ups belong to players; the team mirror is a compatibility
-    // projection used by the primary player's offer.
-    const levelingPlayer = s.fleet.players.find(
-      (p) =>
-        p.progression.pendingLevelUps > 0 &&
-        (!p.progression.activeUpgradeSelection ||
-          p.progression.activeUpgradeSelection.resolved),
+    // C3: level-ups belong to tanks; one active transaction per tank.
+    const levelingTank = s.fleet.tanks.find(
+      (t) =>
+        t.progression.pendingLevelUps > 0 &&
+        (!t.progression.activeLevelUp || t.progression.activeLevelUp.resolved),
     );
-    if (!levelingPlayer) return false;
-    return this.startPlayerUpgradeOffer(levelingPlayer, nowMs);
+    if (!levelingTank) return false;
+    return this.startTankLevelUp(levelingTank, nowMs);
   }
 
   /**
-   * M08: start one live personal upgrade offer. Simulation never pauses.
+   * C3: start one authoritative tank level transaction. Solo tanks get one
+   * combined offer; Split tanks get paired Driver/Gunner offers. The tank
+   * level increments once; simulation never pauses.
    */
-  private startPlayerUpgradeOffer(
-    player: MatchState['fleet']['players'][number],
+  private startTankLevelUp(
+    entity: MatchState['fleet']['tanks'][number],
     nowMs: number,
   ): boolean {
     const s = this.ctx.state;
-    if (player.progression.pendingLevelUps <= 0) return false;
-    player.progression.pendingLevelUps--;
-    const station = player.assignment.station;
-    const role = station === 'solo' ? 'solo' : station;
+    const prog = entity.progression;
+    if (prog.pendingLevelUps <= 0) return false;
+    prog.pendingLevelUps--;
+    const isSplit = entity.controlMode === 'split';
+    const role = isSplit ? 'split' : 'solo';
     const policy = this.modePolicy();
     const rules = this.ctx.rules;
     const categories = [...rules.upgradeCategories.values()];
-    const ctx = {
-      rarityRoll: this.rng.stream(`progression.upgradeOffer.${player.playerId}`),
-      valueRoll: this.rng.stream(`progression.upgradeValue.${player.playerId}`),
-      categoryRoll: this.rng.stream(`progression.upgradeCategory.${player.playerId}`),
-      isFirstOffer: player.progression.levelUpOffersCompleted === 0,
+    const offerCtx = (station: 'solo' | 'driver' | 'gunner') => ({
+      rarityRoll: this.rng.stream(`progression.upgradeOffer.${entity.id}:${station}`),
+      valueRoll: this.rng.stream(`progression.upgradeValue.${entity.id}:${station}`),
+      categoryRoll: this.rng.stream(`progression.upgradeCategory.${entity.id}:${station}`),
+      isFirstOffer: prog.levelUpOffersCompleted === 0,
       firstExperience: rules.upgradeFirstExperienceContent!,
       rarityTable: rules.upgradeRarityTableContent!,
       categories,
-    };
-    const cards = generateUpgradeOffer({
-      ...ctx,
-      role: role === 'solo' ? 'single' : role,
     });
-    const offerId = `p-offer-${player.playerId}-${player.progression.levelUpOffersCompleted + 1}`;
-    const selection: PlayerUpgradeSelection = {
+    const soloCards = isSplit
+      ? undefined
+      : generateUpgradeOffer({ ...offerCtx('solo'), role: 'single' });
+    const driverCards = isSplit
+      ? generateUpgradeOffer({ ...offerCtx('driver'), role: 'driver' })
+      : undefined;
+    const gunnerCards = isSplit
+      ? generateUpgradeOffer({ ...offerCtx('gunner'), role: 'gunner' })
+      : undefined;
+    const offerId = `t-offer-${entity.id}-${prog.levelUpOffersCompleted + 1}`;
+    const transaction: TankLevelUpTransaction = {
+      tankId: entity.id,
       offerId,
-      level: player.progression.level,
+      level: prog.level,
       role,
-      cards,
+      offers: { solo: soloCards, driver: driverCards, gunner: gunnerCards },
+      selections: { solo: null, driver: null, gunner: null },
       expiresAtWallMs: nowMs + (policy?.selectionTimeoutSeconds ?? 8) * 1000,
       offerStartedAtWallMs: nowMs,
       resolved: false,
-      selectedIndex: null,
     };
-    player.progression.activeUpgradeSelection = selection;
-    this.ctx.startRewardGuard?.(player.assignment.tankId, 'levelUp');
+    prog.activeLevelUp = transaction;
+    this.ctx.startRewardGuard?.(entity.id, 'levelUp');
     this.ctx.eventBus.emit('progressionEvent', {
       type: 'upgradeOfferStarted',
       offerId,
-      playerId: player.playerId,
+      tankId: entity.id,
     });
+    this.mirrorTankLevelUpToPlayers(entity, transaction);
     // Primary-player compatibility mirror keeps the classic single-player
-    // presentation/tests working while per-player offers become live.
-    if (s.fleet.players[0]?.playerId === player.playerId) {
+    // presentation/tests working while tank offers become live.
+    const primary = s.fleet.players[0];
+    if (primary && primary.assignment.tankId === entity.id) {
       s.teamProgression.activeSelection = {
         offerId,
         kind: 'upgrade',
-        level: selection.level,
-        expiresAtWallMs: selection.expiresAtWallMs,
+        level: transaction.level,
+        expiresAtWallMs: transaction.expiresAtWallMs,
         offerStartedAtWallMs: nowMs,
-        singlePlayerOffer: role === 'solo' ? cards : undefined,
-        driverOffer: role === 'driver' ? cards : undefined,
-        gunnerOffer: role === 'gunner' ? cards : undefined,
+        singlePlayerOffer: soloCards,
+        driverOffer: driverCards,
+        gunnerOffer: gunnerCards,
         resolved: false,
       };
       s.matchFlow = 'upgradeSelection';
@@ -364,7 +408,155 @@ export class ProgressionSystem {
     return true;
   }
 
-  /** M08: resolve one player's live offer by card index. */
+  /** C3: submit one station's card selection for a tank transaction. */
+  submitTankSelection(
+    tankId: TankId,
+    station: 'solo' | 'driver' | 'gunner',
+    offerId: string,
+    cardIndex: number,
+  ): { accepted: boolean; reason?: string } {
+    const s = this.ctx.state;
+    const entity = s.fleet.tanks.find((t) => t.id === tankId);
+    const tx = entity?.progression.activeLevelUp;
+    if (!entity || !tx || tx.resolved || tx.offerId !== offerId) {
+      return { accepted: false, reason: 'no_active_offer' };
+    }
+    const cards = tx.offers[station];
+    const stationValid =
+      station === 'solo'
+        ? tx.role === 'solo'
+        : tx.role === 'split';
+    if (!stationValid || !cards) return { accepted: false, reason: 'wrong_station' };
+    if (tx.selections[station] !== null) {
+      return { accepted: false, reason: 'already_selected' };
+    }
+    if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= cards.length) {
+      return { accepted: false, reason: 'invalid_index' };
+    }
+    tx.selections[station] = cardIndex;
+    this.maybeResolveTankLevelUp(entity, Date.now());
+    return { accepted: true };
+  }
+
+  /** C3: resolve when every required station has selected. */
+  private maybeResolveTankLevelUp(
+    entity: MatchState['fleet']['tanks'][number],
+    nowMs: number,
+  ): void {
+    const tx = entity.progression.activeLevelUp;
+    if (!tx || tx.resolved) return;
+    const stations = tx.role === 'solo' ? ['solo' as const] : ['driver' as const, 'gunner' as const];
+    if (!stations.every((station) => tx.selections[station] !== null)) return;
+    this.resolveTankLevelUp(entity, nowMs);
+  }
+
+  /** C3: apply both selected effects into the same tank build once. */
+  private resolveTankLevelUp(
+    entity: MatchState['fleet']['tanks'][number],
+    nowMs: number,
+  ): void {
+    const s = this.ctx.state;
+    const tx = entity.progression.activeLevelUp!;
+    tx.resolved = true;
+    const tankRules = this.tankRulesFor(entity.id);
+    const sink = tankRules ?? this.ctx.rules;
+    const maxIntegrityBefore =
+      tankRules?.resolve('tank.maxIntegrity') ?? this.ctx.rules.resolver.resolve('tank.maxIntegrity');
+    const stations = tx.role === 'solo' ? ['solo' as const] : ['driver' as const, 'gunner' as const];
+    for (const station of stations) {
+      const index = tx.selections[station];
+      if (index === null) continue;
+      const card = tx.offers[station]![index];
+      applyUpgradeCard(
+        sink,
+        tx.offerId,
+        card,
+        this.telemetry,
+        entity.progression.upgradeSummary,
+        { tankId: entity.id, station },
+      );
+      for (const effect of card.rolledEffects) {
+        entity.progression.upgradeHistory.push({
+          offerId: tx.offerId,
+          level: tx.level,
+          role: station === 'solo' ? 'solo' : station,
+          cardId: card.cardId,
+          statId: effect.statId,
+          operation: effect.operation,
+          value: effect.value,
+        });
+      }
+    }
+    const maxIntegrityAfter =
+      tankRules?.resolve('tank.maxIntegrity') ?? this.ctx.rules.resolver.resolve('tank.maxIntegrity');
+    if (tankRules) {
+      const repair = repairForMaxIntegrityGain(entity.body, maxIntegrityBefore, maxIntegrityAfter);
+      if (repair.repaired > 0) {
+        pushEvent(this.ctx, 'tankIntegrityGain', entity.body.x, entity.body.y + 2.25, entity.body.z, {
+          value: repair.repaired,
+          kind: 'maxIntegrityReward',
+          deferUntilPlaying: this.ctx.state.matchFlow !== 'playing',
+          tankId: entity.id,
+        });
+      }
+    } else {
+      applyMaxIntegrityRewardRepair(this.ctx, maxIntegrityBefore, maxIntegrityAfter);
+    }
+    entity.progression.levelUpOffersCompleted++;
+    entity.progression.activeLevelUp = null;
+    this.ctx.clearRewardGuard?.(entity.id);
+    this.ctx.eventBus.emit('progressionEvent', {
+      type: 'upgradeOfferResolved',
+      offerId: tx.offerId,
+      tankId: entity.id,
+    });
+    this.mirrorTankProgressionToPlayers(entity.id);
+    this.clearPlayerOfferMirrors(entity.id);
+    // Clear the primary mirror.
+    if (s.fleet.players[0]?.assignment.tankId === entity.id) {
+      s.teamProgression.activeSelection = null;
+      s.matchFlow = 'playing';
+    }
+    this.advanceProgressionFlow(nowMs);
+  }
+
+  private tankRulesFor(tankId: TankId) {
+    return this.ctx.fleetSystem?.getTank(tankId)?.rules ?? null;
+  }
+
+  /** Legacy HUD mirror: per-station player selection view of a tank offer. */
+  private mirrorTankLevelUpToPlayers(
+    entity: MatchState['fleet']['tanks'][number],
+    tx: TankLevelUpTransaction,
+  ): void {
+    for (const player of this.ctx.state.fleet.players) {
+      if (player.assignment.tankId !== entity.id) continue;
+      const station = player.assignment.station;
+      const role = station === 'solo' ? 'solo' : station;
+      const cards = tx.offers[role];
+      if (!cards) continue;
+      player.progression.activeUpgradeSelection = {
+        offerId: tx.offerId,
+        level: tx.level,
+        role,
+        cards,
+        expiresAtWallMs: tx.expiresAtWallMs,
+        offerStartedAtWallMs: tx.offerStartedAtWallMs,
+        resolved: tx.resolved,
+        selectedIndex: tx.selections[role],
+      };
+    }
+  }
+
+  private clearPlayerOfferMirrors(tankId: TankId): void {
+    for (const player of this.ctx.state.fleet.players) {
+      if (player.assignment.tankId === tankId) {
+        player.progression.activeUpgradeSelection = undefined;
+      }
+    }
+  }
+
+  /** Legacy adapter: resolve a named player's station selection. */
   submitPlayerSelection(
     playerId: string,
     offerId: string,
@@ -373,69 +565,30 @@ export class ProgressionSystem {
     const s = this.ctx.state;
     const player = s.fleet.players.find((p) => p.playerId === playerId);
     if (!player) return { accepted: false, reason: 'no_player' };
-    const selection = player.progression.activeUpgradeSelection;
-    if (!selection || selection.resolved || selection.offerId !== offerId) {
-      return { accepted: false, reason: 'no_active_offer' };
-    }
-    if (!Number.isInteger(cardIndex) || cardIndex < 0 || cardIndex >= selection.cards.length) {
-      return { accepted: false, reason: 'invalid_index' };
-    }
-    this.resolvePlayerOffer(player, cardIndex, Date.now());
-    return { accepted: true };
+    const station = player.assignment.station === 'solo' ? 'solo' : player.assignment.station;
+    return this.submitTankSelection(player.assignment.tankId, station, offerId, cardIndex);
   }
 
-  private resolvePlayerOffer(
-    player: MatchState['fleet']['players'][number],
-    cardIndex: number,
-    nowMs: number,
-  ): void {
-    const s = this.ctx.state;
-    const selection = player.progression.activeUpgradeSelection!;
-    selection.resolved = true;
-    selection.selectedIndex = cardIndex;
-    const card = selection.cards[cardIndex];
-    const maxIntegrityBefore = this.ctx.rules.resolver.resolve('tank.maxIntegrity');
-    applyUpgradeCard(
-      this.ctx.rules,
-      selection.offerId,
-      card,
-      this.telemetry,
-      player.progression.upgradeSummary,
-      player.playerId,
-    );
-    const maxIntegrityAfter = this.ctx.rules.resolver.resolve('tank.maxIntegrity');
-    applyMaxIntegrityRewardRepair(this.ctx, maxIntegrityBefore, maxIntegrityAfter);
-    player.progression.levelUpOffersCompleted++;
-    player.progression.activeUpgradeSelection = undefined;
-    this.ctx.clearRewardGuard?.(player.assignment.tankId);
-    this.ctx.eventBus.emit('progressionEvent', {
-      type: 'upgradeOfferResolved',
-      offerId: selection.offerId,
-      playerId: player.playerId,
-    });
-    // Clear the primary mirror.
-    if (s.fleet.players[0]?.playerId === player.playerId) {
-      s.teamProgression.activeSelection = null;
-      s.matchFlow = 'playing';
-    }
-    this.advanceProgressionFlow(nowMs);
-  }
-
-  /** M08: bounded live deadlines per player with deterministic auto-pick. */
-  private checkPlayerSelectionTimeouts(nowMs: number): boolean {
+  /** C3: bounded live deadlines per tank with deterministic auto-pick. */
+  private checkTankSelectionTimeouts(nowMs: number): boolean {
     const s = this.ctx.state;
     if (s.matchFlow === 'clear' || s.matchFlow === 'gameOver' || s.phase === 'results') {
       return false;
     }
     let resolvedAny = false;
-    for (const player of s.fleet.players) {
-      const selection = player.progression.activeUpgradeSelection;
-      if (!selection || selection.resolved) continue;
-      if (nowMs < selection.expiresAtWallMs) continue;
-      const autoIndex =
-        hash32(s.matchId, `${player.playerId}:${selection.offerId}`) %
-        selection.cards.length;
-      this.resolvePlayerOffer(player, autoIndex, nowMs);
+    for (const entity of s.fleet.tanks) {
+      const tx = entity.progression.activeLevelUp;
+      if (!tx || tx.resolved) continue;
+      if (nowMs < tx.expiresAtWallMs) continue;
+      const stations = tx.role === 'solo' ? ['solo' as const] : ['driver' as const, 'gunner' as const];
+      for (const station of stations) {
+        if (tx.selections[station] !== null) continue;
+        const cards = tx.offers[station]!;
+        const autoIndex =
+          hash32(s.matchId, `${entity.id}:${tx.offerId}:${station}`) % cards.length;
+        tx.selections[station] = autoIndex;
+      }
+      this.resolveTankLevelUp(entity, nowMs);
       resolvedAny = true;
     }
     return resolvedAny;
@@ -447,32 +600,22 @@ export class ProgressionSystem {
       this.captureTerminalChestTelemetry();
       return { accepted: false, reason: 'terminal' };
     }
-    const active = s.teamProgression.activeSelection;
-    if (!active || active.kind !== 'upgrade' || s.matchFlow !== 'upgradeSelection') {
-      return { accepted: false, reason: 'no_active_offer' };
-    }
-    // M08 compatibility: route legacy role-based selection to the matching
-    // player's live personal offer.
     const station = role === 'single' ? 'solo' : role;
-    const player = s.fleet.players.find((p) => {
-      const sel = p.progression.activeUpgradeSelection;
-      return sel && !sel.resolved && sel.offerId === offerId && sel.role === station;
+    // C3 compatibility: route legacy role-based selection to the matching
+    // tank transaction station.
+    const entity = s.fleet.tanks.find((t) => {
+      const tx = t.progression.activeLevelUp;
+      return tx && !tx.resolved && tx.offerId === offerId && tx.offers[station] !== undefined;
     });
-    if (!player?.progression.activeUpgradeSelection) {
-      return { accepted: false, reason: 'no_active_offer' };
-    }
-    const result = this.submitPlayerSelection(
-      player.playerId,
-      player.progression.activeUpgradeSelection.offerId,
-      cardIndex,
-    );
+    if (!entity) return { accepted: false, reason: 'no_active_offer' };
+    const result = this.submitTankSelection(entity.id, station, offerId, cardIndex);
     if (result.accepted) {
       this.ctx.eventBus.emit('progressionEvent', {
         type: 'upgradeSelectionSubmitted',
         offerId,
         role,
         cardIndex,
-        playerId: player.playerId,
+        tankId: entity.id,
       });
     }
     return result;
@@ -481,7 +624,7 @@ export class ProgressionSystem {
   checkSelectionTimeout(nowMs: number): boolean {
     const s = this.ctx.state;
     if (!this.isEnabled) return false;
-    if (this.checkPlayerSelectionTimeouts(nowMs)) return true;
+    if (this.checkTankSelectionTimeouts(nowMs)) return true;
     if (s.matchFlow === 'clear' || s.matchFlow === 'gameOver' || s.phase === 'results') {
       this.captureTerminalChestTelemetry();
       // Terminal wins: cancel unshown presentation and queued reveals; a
@@ -560,9 +703,9 @@ export class ProgressionSystem {
       s.teamProgression.pendingRelicResults = [];
       return;
     }
-    // M08: start live offers for every pending player first; the primary
-    // player's offer mirror must not gate other players' offers.
-    for (const player of s.fleet.players) {
+    // C3: start live transactions for every pending tank first; the primary
+    // tank's mirror must not gate other tanks' transactions.
+    for (const entity of s.fleet.tanks) {
       // Relic flows keep priority until M09 makes them live too; upgrades
       // never overwrite an active relic reveal.
       if (s.teamProgression.activeSelection?.kind === 'relic' &&
@@ -570,11 +713,10 @@ export class ProgressionSystem {
         break;
       }
       if (
-        player.progression.pendingLevelUps > 0 &&
-        (!player.progression.activeUpgradeSelection ||
-          player.progression.activeUpgradeSelection.resolved)
+        entity.progression.pendingLevelUps > 0 &&
+        (!entity.progression.activeLevelUp || entity.progression.activeLevelUp.resolved)
       ) {
-        this.startPlayerUpgradeOffer(player, nowMs);
+        this.startTankLevelUp(entity, nowMs);
       }
     }
     const active = s.teamProgression.activeSelection;
@@ -975,6 +1117,11 @@ export class ProgressionSystem {
     const isLeader = !isBoss && isWaveLeader(enemy);
     const ownerPlayerId = payload.attribution?.sourcePlayerId ?? null;
     const ownerTankId = payload.attribution?.sourceTankId ?? null;
+    // C3: sourceTankId determines progression ownership; sourcePlayerId is
+    // retained for statistics. Legacy paths without a tank id map through
+    // the credited player's assigned tank (documented adapter).
+    const progressionTankId =
+      ownerTankId ?? (ownerPlayerId !== null ? this.ownershipTankFor(ownerPlayerId) : null);
 
     if (monster) {
       if (!monster.xpAwarded) {
@@ -982,29 +1129,29 @@ export class ProgressionSystem {
         const rewardsDef = this.ctx.rules.enemyXpRewards.get('enemyXpRewards.mainStage');
         const range = rewardsDef?.visualShardCounts[rewardClass] ?? [1, 1];
         const count = range[0] + (enemy!.id % (range[1] - range[0] + 1));
-        if (ownerPlayerId !== null) {
+        if (progressionTankId !== null) {
           this.spawnXpBundle(
             monster.resolvedRewardXp,
             count,
             payload.enemy.x,
             payload.enemy.z,
-            ownerPlayerId,
-            ownerTankId ?? undefined,
+            ownerPlayerId ?? undefined,
+            progressionTankId,
           );
         }
       }
     } else {
       const def = this.ctx.rules.progressionContent!;
       const xp = def.enemyXpRewards[rewardClass] ?? def.enemyXpRewards.ambient;
-      if (ownerPlayerId === null) {
+      if (progressionTankId === null) {
         // Environment kills award no player XP (design 17.3).
         this.telemetry.xpMissed += xp;
       } else if (isLeader) {
-        this.grantPlayerXp(ownerPlayerId, def.enemyXpRewards.elite, 'waveLeader', payload.enemy);
+        this.grantTankXp(progressionTankId, def.enemyXpRewards.elite, 'waveLeader', payload.enemy);
       } else if (isBoss) {
-        this.grantPlayerXp(ownerPlayerId, def.enemyXpRewards.boss, 'boss', payload.enemy);
+        this.grantTankXp(progressionTankId, def.enemyXpRewards.boss, 'boss', payload.enemy);
       } else {
-        this.spawnXpShard(xp, payload.enemy.x, payload.enemy.z, ownerPlayerId, ownerTankId ?? undefined);
+        this.spawnXpShard(xp, payload.enemy.x, payload.enemy.z, ownerPlayerId ?? undefined, progressionTankId);
       }
     }
 

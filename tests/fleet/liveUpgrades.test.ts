@@ -13,26 +13,26 @@ const TWO_SOLO: PlayerAssignment[] = [
 ];
 
 function levelBoth(m: Match, amount = 100): void {
-  m.runtime.systems.progression.addPlayerXp('p1', amount);
-  m.runtime.systems.progression.addPlayerXp('p2', amount);
+  m.runtime.systems.progression.addTankXp(0, amount);
+  m.runtime.systems.progression.addTankXp(1, amount);
   m.runtime.systems.progression.step(0);
 }
 
-describe('live personal upgrades (M08)', () => {
-  it('gives every player an independent live offer without pausing', () => {
+describe('live tank upgrades (C3)', () => {
+  it('gives every tank an independent live transaction without pausing', () => {
     const m = new Match('m08-offers', 'none', pack, world, 'mode.mainStage', TWO_SOLO);
     levelBoth(m);
-    const p1 = m.state.fleet.players.find((p) => p.playerId === 'p1')!;
-    const p2 = m.state.fleet.players.find((p) => p.playerId === 'p2')!;
-    expect(p1.progression.activeUpgradeSelection).not.toBeNull();
-    expect(p2.progression.activeUpgradeSelection).not.toBeNull();
-    expect(p1.progression.activeUpgradeSelection!.offerId).not.toBe(
-      p2.progression.activeUpgradeSelection!.offerId,
+    const tank0 = m.state.fleet.tanks[0].progression;
+    const tank1 = m.state.fleet.tanks[1].progression;
+    expect(tank0.activeLevelUp).not.toBeNull();
+    expect(tank1.activeLevelUp).not.toBeNull();
+    expect(tank0.activeLevelUp!.offerId).not.toBe(
+      tank1.activeLevelUp!.offerId,
     );
-    expect(p1.progression.activeUpgradeSelection!.cards.length).toBeGreaterThanOrEqual(2);
+    expect(tank0.activeLevelUp!.offers.solo!.length).toBeGreaterThanOrEqual(2);
     // Simulation is NOT paused: the tank can still move.
-    const tank0 = m.state.fleet.tanks[0].body;
-    const zBefore = tank0.z;
+    const tank0Body = m.state.fleet.tanks[0].body;
+    const zBefore = tank0Body.z;
     m.setDriverInput(
       { throttle: 1, steer: 0, dashPressed: false, jumpPressed: false },
       1,
@@ -40,38 +40,39 @@ describe('live personal upgrades (M08)', () => {
       0,
     );
     for (let i = 0; i < 30; i++) m.step(1 / 30);
-    expect(tank0.z).not.toBeCloseTo(zBefore, 3);
+    expect(tank0Body.z).not.toBeCloseTo(zBefore, 3);
     expect(m.state.phase).toBe('running');
   });
 
-  it('resolves one player offer without touching the other player offer', () => {
+  it('resolves one tank transaction without touching the other tank', () => {
     const m = new Match('m08-isolated', 'none', pack, world, 'mode.mainStage', TWO_SOLO);
     levelBoth(m, 50); // one level-up each
-    const p1Offer = m.state.fleet.players.find((p) => p.playerId === 'p1')!
-      .progression.activeUpgradeSelection!;
-    const p2Offer = m.state.fleet.players.find((p) => p.playerId === 'p2')!
-      .progression.activeUpgradeSelection!;
-    const result = m.submitPlayerProgressionSelection('p1', p1Offer.offerId, 0);
+    const tank0Offer = m.state.fleet.tanks[0].progression.activeLevelUp!;
+    const tank1Offer = m.state.fleet.tanks[1].progression.activeLevelUp!;
+    const result = m.runtime.systems.progression.submitTankSelection(0, 'solo', tank0Offer.offerId, 0);
     expect(result.accepted).toBe(true);
-    const p1 = m.state.fleet.players.find((p) => p.playerId === 'p1')!;
-    const p2 = m.state.fleet.players.find((p) => p.playerId === 'p2')!;
-    expect(p1.progression.activeUpgradeSelection).toBeUndefined();
-    expect(p1.progression.levelUpOffersCompleted).toBe(1);
-    expect(p2.progression.activeUpgradeSelection?.offerId).toBe(p2Offer.offerId);
-    // Modifier source is player-scoped.
-    const sources = m.rules.resolver.modifierSources();
-    expect(sources.some((s) => s.includes('playerUpgrade:p1'))).toBe(true);
-    expect(sources.some((s) => s.includes('playerUpgrade:p2'))).toBe(false);
+    const tank0 = m.state.fleet.tanks[0].progression;
+    const tank1 = m.state.fleet.tanks[1].progression;
+    expect(tank0.activeLevelUp).toBeNull();
+    expect(tank0.levelUpOffersCompleted).toBe(1);
+    expect(tank1.activeLevelUp?.offerId).toBe(tank1Offer.offerId);
+    // Modifier source is tank-scoped and isolated.
+    const tank0Sources = m.runtime.fleetSystem.getTank(0)!.rules.modifierSources();
+    const tank1Sources = m.runtime.fleetSystem.getTank(1)!.rules.modifierSources();
+    expect(tank0Sources.some((s) => s.startsWith('tankUpgrade:0:'))).toBe(true);
+    expect(tank0Sources.some((s) => s.startsWith('tankUpgrade:1:'))).toBe(false);
+    expect(tank1Sources.some((s) => s.startsWith('tankUpgrade:1:'))).toBe(false);
+    expect(m.rules.resolver.modifierSources().some((s) => s.startsWith('tankUpgrade:'))).toBe(false);
   });
 
   it('auto-picks deterministically on the bounded deadline', () => {
     const m = new Match('m08-timeout', 'none', pack, world, 'mode.mainStage', TWO_SOLO);
     levelBoth(m, 50);
-    const p1 = m.state.fleet.players.find((p) => p.playerId === 'p1')!;
-    const offer = p1.progression.activeUpgradeSelection!;
+    const tank0 = m.state.fleet.tanks[0].progression;
+    const offer = tank0.activeLevelUp!;
     expect(m.checkProgressionTimeout(offer.expiresAtWallMs + 1)).toBe(true);
-    expect(p1.progression.activeUpgradeSelection).toBeUndefined();
-    expect(p1.progression.levelUpOffersCompleted).toBe(1);
+    expect(tank0.activeLevelUp).toBeNull();
+    expect(tank0.levelUpOffersCompleted).toBe(1);
   });
 
   it('Reward Guard is short, tank-scoped, non-stacking, and rearm-limited', () => {
@@ -113,6 +114,6 @@ describe('live personal upgrades (M08)', () => {
     const result = m.submitProgressionSelection('single', offer.offerId, 0);
     expect(result.accepted).toBe(true);
     expect(m.state.matchFlow).toBe('playing');
-    expect(m.state.fleet.players[0].progression.levelUpOffersCompleted).toBe(1);
+    expect(m.state.fleet.tanks[0].progression.levelUpOffersCompleted).toBe(1);
   });
 });

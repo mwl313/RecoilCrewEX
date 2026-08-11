@@ -11,7 +11,7 @@
  */
 import type { PlayerAssignment, PlayerId, TankControlMode, TankId } from './ownership';
 import type { TankState, TurretState } from '../types';
-import type { PlayerUpgradeSelection } from '../progression/progressionTypes';
+import type { PlayerUpgradeSelection, TankLevelUpTransaction } from '../progression/progressionTypes';
 
 /** Tank-scoped relic inventory (fully owned per tank from M09 onward). */
 export interface TankRelicState {
@@ -35,17 +35,56 @@ export interface TankEntityState {
   controlMode: TankControlMode;
   body: TankState;
   turret: TurretState;
+  /** C3: authoritative tank-owned progression (never player-owned). */
+  progression: TankProgressionState;
   disabled: boolean;
   repairRemaining: number;
   relics: TankRelicState;
   rewardGuard: RewardGuardState;
 }
 
+/**
+ * C3: authoritative per-tank progression. Split occupants share this state;
+ * `sourceTankId` determines XP/build ownership. Player state mirrors the
+ * assigned tank for statistics/HUD only.
+ */
+export interface TankProgressionState {
+  tankId: TankId;
+  level: number;
+  currentXp: number;
+  xpForNextLevel: number;
+  totalXpCollected: number;
+  pendingLevelUps: number;
+  levelUpOffersCompleted: number;
+  /** C3-B: one active tank level transaction (solo offer or paired split). */
+  activeLevelUp: TankLevelUpTransaction | null;
+  upgradeSummary: Array<{ statId: string; additiveTotal: number; multiplierProduct: number; effectCount: number }>;
+  upgradeHistory: Array<{ offerId: string; level: number; role: 'driver' | 'gunner' | 'solo'; cardId: string; statId: string; operation: 'add' | 'multiply'; value: number }>;
+}
+
+export function createTankProgression(tankId: TankId): TankProgressionState {
+  return {
+    tankId,
+    level: 1,
+    currentXp: 0,
+    xpForNextLevel: 20,
+    totalXpCollected: 0,
+    pendingLevelUps: 0,
+    levelUpOffersCompleted: 0,
+    activeLevelUp: null,
+    upgradeSummary: [],
+    upgradeHistory: [],
+  };
+}
+
 export interface FleetPlayerMatchState {
   playerId: PlayerId;
   connected: boolean;
   assignment: PlayerAssignment;
-  /** M07: personal XP/level progression (never shared across the fleet). */
+  /**
+   * C3 compatibility projection: mirrors the assigned tank's authoritative
+   * progression for legacy HUD/tests. Never written as authoritative state.
+   */
   progression: PlayerProgressionState;
 }
 

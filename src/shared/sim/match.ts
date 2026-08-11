@@ -164,6 +164,15 @@ export class Match {
     return this.runtime.submitPlayerProgressionSelection(playerId, offerId, cardIndex);
   }
 
+  submitTankProgressionSelection(
+    tankId: TankId,
+    station: 'solo' | 'driver' | 'gunner',
+    offerId: string,
+    cardIndex: number,
+  ): { accepted: boolean; reason?: string } {
+    return this.runtime.submitTankProgressionSelection(tankId, station, offerId, cardIndex);
+  }
+
   openProgressionChest(chestId: number, nowMs: number) {
     return this.runtime.openProgressionChest(chestId, nowMs);
   }

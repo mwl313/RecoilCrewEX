@@ -339,9 +339,15 @@ export class HudProjector {
       aliveElites.length <= 1 ? (aliveElites[0] ? [aliveElites[0]] : eliteRows) : eliteRows;
     const boss = monsterView?.encounters.find((e) => e.kind === 'boss');
     const teamProgression = state.teamProgression;
-    const localProgression =
+    // C3: HUD reads the local player's assigned tank progression (players
+    // only mirror the tank for legacy presentation).
+    const localPlayer =
       opts.localPlayerId !== undefined
-        ? state.fleet?.players.find((p) => p.playerId === opts.localPlayerId)?.progression
+        ? state.fleet?.players.find((p) => p.playerId === opts.localPlayerId)
+        : undefined;
+    const localProgression =
+      localPlayer !== undefined
+        ? state.fleet?.tanks.find((t) => t.id === localPlayer.assignment.tankId)?.progression
         : undefined;
     const progressionVisible = opts.rules?.progressionEnabled ?? teamProgression !== undefined;
     const currentXp = teamProgression?.currentXp ?? 0;

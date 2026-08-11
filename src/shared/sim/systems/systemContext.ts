@@ -41,6 +41,7 @@ import { ScoreSystem } from './scoreSystem';
 import { ComboSystem } from './comboSystem';
 import { ResultSystem } from './resultSystem';
 import { createNetcodeOpState, type NetcodeOpState } from '../opLog';
+import type { FleetSystem } from '../../fleet/fleetSystem';
 
 /**
  * Match-scoped context shared by the extracted systems. Systems mutate
@@ -72,6 +73,11 @@ export interface SystemContext {
   simTick: number;
   /** Per-match authoritative tank ownership (fleet M01 identity). */
   ownership: MatchOwnership;
+  /**
+   * C3: per-tank runtimes, wired by MatchRuntime after FleetSystem
+   * construction (progression resolves tank-local modifiers through it).
+   */
+  fleetSystem: FleetSystem | null;
   /** Resolve station ownership for a specific tank id. */
   ownershipFor(tankId: TankId): { driverPlayerId: string | null; gunnerPlayerId: string | null };
   /** Tank whose weapon step is currently running (M04 per-tank actions). */
@@ -152,6 +158,7 @@ export function createSystemContext(
   ctx.ownership = ownership ?? createMatchOwnership();
   ctx.ownershipFor = (tankId: TankId) => ownershipForTank(ctx.ownership, tankId);
   ctx.activeTankId = null;
+  ctx.fleetSystem = null;
   ctx.damage = new DamageSystem(ctx);
   ctx.projectiles = new ProjectileSystem(ctx);
   ctx.recoil = new RecoilEffect(ctx);

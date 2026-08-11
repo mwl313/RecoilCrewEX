@@ -24,6 +24,7 @@ function state(time: number, z: number, yaw = 0): MatchState {
         turret,
         disabled: false,
         repairRemaining: 0,
+        progression: { tankId: 0, level: 1, currentXp: 0, xpForNextLevel: 20, totalXpCollected: 0, pendingLevelUps: 0, levelUpOffersCompleted: 0, activeLevelUp: null, upgradeSummary: [], upgradeHistory: [] },
         relics: { stacks: {}, acquisitionOrder: [], acquisitionSequence: 0 },
         rewardGuard: { active: false, startedAt: 0, expiresAt: 0, rearmAt: 0, source: null },
       }],

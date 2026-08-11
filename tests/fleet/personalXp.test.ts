@@ -26,18 +26,23 @@ function attribution(playerId: string, tankId: number): CombatAttribution {
   };
 }
 
-describe('personal XP and kill attribution (M07)', () => {
-  it('credits only the killer player and never shares levels', () => {
+describe('tank XP and kill attribution (C3)', () => {
+  it('credits only the killer tank and never shares levels', () => {
     const m = new Match('m07-xp', 'none', pack, world, 'mode.mainStage', TWO_SOLO);
     const progression = m.runtime.systems.progression;
-    progression.addPlayerXp('p1', 100);
-    progression.addPlayerXp('p2', 25);
+    progression.addTankXp(0, 100);
+    progression.addTankXp(1, 25);
+    const tank0 = m.state.fleet.tanks[0].progression;
+    const tank1 = m.state.fleet.tanks[1].progression;
+    expect(tank0.level).toBeGreaterThan(tank1.level);
+    expect(tank0.totalXpCollected).toBeGreaterThan(0);
+    expect(tank1.totalXpCollected).toBe(25);
+    // Players mirror their assigned tank only (statistics/HUD projection).
     const p1 = m.state.fleet.players.find((p) => p.playerId === 'p1')!.progression;
     const p2 = m.state.fleet.players.find((p) => p.playerId === 'p2')!.progression;
-    expect(p1.level).toBeGreaterThan(p2.level);
-    expect(p1.totalXpCollected).toBeGreaterThan(0);
-    expect(p2.totalXpCollected).toBe(25);
-    // Team progression is untouched by personal XP (upgrades still M08).
+    expect(p1.totalXpCollected).toBe(tank0.totalXpCollected);
+    expect(p2.totalXpCollected).toBe(tank1.totalXpCollected);
+    // Team progression is untouched by tank XP.
     expect(m.state.teamProgression.totalXpCollected).toBe(0);
   });
 
@@ -65,13 +70,11 @@ describe('personal XP and kill attribution (M07)', () => {
     tank0.z = shards[0].z;
     for (let i = 0; i < 10; i++) m.step(1 / 30);
     expect(m.state.xpShards.length).toBe(0);
-    const p1 = m.state.fleet.players.find((p) => p.playerId === 'p1')!.progression;
-    expect(p1.totalXpCollected).toBeGreaterThan(0);
-    const p2 = m.state.fleet.players.find((p) => p.playerId === 'p2')!.progression;
-    expect(p2.totalXpCollected).toBe(0);
+    expect(m.state.fleet.tanks[0].progression.totalXpCollected).toBeGreaterThan(0);
+    expect(m.state.fleet.tanks[1].progression.totalXpCollected).toBe(0);
   });
 
-  it('a split tank collects shards for either occupant', () => {
+  it('a split tank collects shards for either occupant into the shared tank', () => {
     const assignments: PlayerAssignment[] = [
       { playerId: 'driver', tankId: 0, station: 'driver' },
       { playerId: 'gunner', tankId: 0, station: 'gunner' },
@@ -84,18 +87,20 @@ describe('personal XP and kill attribution (M07)', () => {
     for (let i = 0; i < 10; i++) m.step(1 / 30);
     const gunner = m.state.fleet.players.find((p) => p.playerId === 'gunner')!.progression;
     const driver = m.state.fleet.players.find((p) => p.playerId === 'driver')!.progression;
+    // C3 supersession: the tank owns XP; both occupants share it.
+    expect(m.state.fleet.tanks[0].progression.totalXpCollected).toBe(40);
     expect(gunner.totalXpCollected).toBe(40);
-    expect(driver.totalXpCollected).toBe(0);
+    expect(driver.totalXpCollected).toBe(40);
   });
 
-  it('environment kills award no player XP', () => {
+  it('environment kills award no tank XP', () => {
     const m = new Match('m07-env', 'none', pack, world, 'mode.mainStage', TWO_SOLO);
     const def = m.runtime.rules.enemies.get('enemy.scrapBugHorde')!;
     const enemy = m.runtime.systems.enemies.spawnEnemyDef(def, 2, 2)!;
     enemy.hp = 1;
     m.runtime.systems.damage.applyEnemy(enemy, 10, 'crash', undefined, environmentAttribution());
     expect(m.state.xpShards.length).toBe(0);
-    expect(m.state.fleet.players.every((p) => p.progression.totalXpCollected === 0)).toBe(true);
+    expect(m.state.fleet.tanks.every((t) => t.progression.totalXpCollected === 0)).toBe(true);
   });
 
   it('barrel triggers carry captured attribution', () => {
@@ -108,7 +113,7 @@ describe('personal XP and kill attribution (M07)', () => {
 
   it('HUD presents the local player personal level', () => {
     const m = new Match('m07-hud', 'none', pack, world, 'mode.mainStage', TWO_SOLO);
-    m.runtime.systems.progression.addPlayerXp('p2', 60);
+    m.runtime.systems.progression.addTankXp(1, 60);
     const projector = new HudProjector(localization);
     const view = projector.project(m.state, {
       role: 'driver',

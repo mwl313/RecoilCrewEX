@@ -766,9 +766,13 @@ export class RoomManager {
       if (room.phase !== 'running' || !room.match || !client.role) return;
       const offerId = typeof raw.offerId === 'string' ? raw.offerId : '';
       const cardIndex = typeof raw.cardIndex === 'number' ? raw.cardIndex : -1;
-      const playerId = typeof raw.playerId === 'string' ? raw.playerId : client.playerId;
-      const result = room.match.submitPlayerProgressionSelection(
-        playerId,
+      // C3: the client supplies only offer/card; the server derives the
+      // authenticated player's assigned tank/station. A client-supplied
+      // playerId is never trusted as the progression owner.
+      const station = client.station === 'solo' ? 'solo' : client.station === 'gunner' ? 'gunner' : 'driver';
+      const result = room.match.submitTankProgressionSelection(
+        client.tankId,
+        station,
         offerId,
         cardIndex,
       );

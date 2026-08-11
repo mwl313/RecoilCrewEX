@@ -53,7 +53,8 @@ describe('max-integrity reward repair', () => {
         { statId: 'tank.maxIntegrity', operation: 'add', value: 20 },
       ],
     });
-    expect(m.rules.resolver.resolve('tank.maxIntegrity')).toBe(132);
+    // C3: the level-up build resolves on the tank resolver.
+    expect(m.fleetSystem.primary().rules.resolve('tank.maxIntegrity')).toBe(132);
     expect(m.state.tank.integrity).toBe(75);
     expect(m.takeEvents()).toContainEqual(expect.objectContaining({
       type: 'tankIntegrityGain', value: 32, kind: 'maxIntegrityReward', deferUntilPlaying: true,
