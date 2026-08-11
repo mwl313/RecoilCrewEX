@@ -83,6 +83,8 @@ export class ProgressionSystem {
   private readonly chests: TreasureChestSystem;
   private readonly inventory: RelicInventory;
   private readonly tankInventories = new Map<TankId, RelicInventory>();
+  /** C6: one relic projector per tank (projects into the tank resolver). */
+  private readonly tankProjectors = new Map<TankId, RelicStatProjector>();
   private readonly projector: RelicStatProjector;
   private readonly selection: UpgradeSelectionController;
   private readonly chestPolicy: RelicChestSpawnPolicyDefinition | null;
@@ -1351,26 +1353,37 @@ export class ProgressionSystem {
           entity.archetypeId,
           source === 'mg' ? 'weapon.mgDamage' : 'weapon.cannonDamage',
         );
-        return amount * factor * this.weaponDamageMultiplier(amount, source, ctx2);
+        return amount * factor * this.weaponDamageMultiplier(amount, source, ctx2, ctx2.tankId);
       }
     }
-    return amount * this.weaponDamageMultiplier(amount, source, ctx2);
+    return amount * this.weaponDamageMultiplier(amount, source, ctx2, ctx2.tankId);
   }
 
   private weaponDamageMultiplier(
     amount: number,
     source: DamageSource,
     ctx2: { enemy: EnemyState; weaponId?: string },
+    tankId?: number,
   ): number {
-    const m = this.projector.reproject(this.ctx.state.teamProgression);
+    const entity =
+      tankId !== undefined && tankId !== null
+        ? this.ctx.state.fleet.tanks.find((t) => t.id === tankId)
+        : undefined;
+    const m = entity
+      ? this.relicProjectorFor(entity.id).reproject({ relicStacks: entity.relics.stacks })
+      : this.projector.reproject(this.ctx.state.teamProgression);
     let multiplier = 1 + m.outgoingPercent / 100;
-    if (!this.ctx.state.tank.grounded && isGunnerWeaponDamage(source)) {
+    const body = entity?.body ?? this.ctx.state.tank;
+    if (!body.grounded && isGunnerWeaponDamage(source)) {
       multiplier *= 1 + m.airbornePercent / 100;
     }
     const cls = normalizedEnemyClass(ctx2.enemy);
     const isEliteOrBoss = cls === 'elite' || cls === 'boss' || isWaveLeader(ctx2.enemy);
     if (isEliteOrBoss) multiplier *= 1 + m.eliteBossPercent / 100;
-    if (this.ctx.state.tank.integrity / Math.max(1, this.ctx.rules.resolver.resolve('tank.maxIntegrity')) <= 0.3) {
+    const maxIntegrity = entity
+      ? this.tankRulesFor(entity.id)?.resolve('tank.maxIntegrity') ?? this.ctx.rules.resolver.resolve('tank.maxIntegrity')
+      : this.ctx.rules.resolver.resolve('tank.maxIntegrity');
+    if (body.integrity / Math.max(1, maxIntegrity) <= 0.3) {
       multiplier *= 1 + m.lastResortPercent / 100;
     }
     const debuff = this.registry.debuffFor(ctx2.enemy.id, this.ctx.state.time);
@@ -1379,17 +1392,29 @@ export class ProgressionSystem {
     return multiplier;
   }
 
-  modifyTankDamage(amount: number, source: DamageSource): number {
+  modifyTankDamage(amount: number, source: DamageSource, targetTankId?: number): number {
     if (!this.isEnabled) return amount;
-    const t = this.ctx.state.tank;
-    if (this.inventory.has('relic.phase_dash') && t.dashState !== undefined && t.dashState !== 'inactive') return 0;
-    const m = this.projector.reproject(this.ctx.state.teamProgression);
+    const entity =
+      targetTankId !== undefined && targetTankId !== null
+        ? this.ctx.state.fleet.tanks.find((t) => t.id === targetTankId)
+        : undefined;
+    const t = entity?.body ?? this.ctx.state.tank;
+    const inventory = entity ? this.inventoryFor(entity.id) : this.inventory;
+    if (inventory.has('relic.phase_dash') && t.dashState !== undefined && t.dashState !== 'inactive') return 0;
+    const m = entity
+      ? this.relicProjectorFor(entity.id).reproject({ relicStacks: entity.relics.stacks })
+      : this.projector.reproject(this.ctx.state.teamProgression);
     let multiplier = Math.max(0, 1 - m.incomingPercent / 100);
     if (isCannonSelfDamage(source)) multiplier *= Math.max(0, 1 - m.cannonSelfPercent / 100);
     const speed = Math.hypot(t.vx, t.vz);
-    const maxSpeed = this.ctx.rules.resolver.resolve('tank.forwardSpeed');
+    const maxSpeed = entity
+      ? this.tankRulesFor(entity.id)?.resolve('tank.forwardSpeed') ?? this.ctx.rules.resolver.resolve('tank.forwardSpeed')
+      : this.ctx.rules.resolver.resolve('tank.forwardSpeed');
     if (speed >= maxSpeed) multiplier *= Math.max(0, 1 - m.momentumPercent / 100);
-    const ratio = t.integrity / Math.max(1, this.ctx.rules.resolver.resolve('tank.maxIntegrity'));
+    const maxIntegrity = entity
+      ? this.tankRulesFor(entity.id)?.resolve('tank.maxIntegrity') ?? this.ctx.rules.resolver.resolve('tank.maxIntegrity')
+      : this.ctx.rules.resolver.resolve('tank.maxIntegrity');
+    const ratio = t.integrity / Math.max(1, maxIntegrity);
     if (ratio <= 0.5) multiplier *= Math.max(0, 1 - m.ironWillPercent / 100);
     return Math.max(0, amount * multiplier);
   }
@@ -1456,6 +1481,25 @@ export class ProgressionSystem {
   /** Reproject relic stat aggregates (tests/debug). */
   projectionRefresh(): void {
     this.projector.reproject(this.ctx.state.teamProgression);
+    // C6: reproject every tank's relic stacks into its own resolver.
+    for (const entity of this.ctx.state.fleet.tanks) {
+      this.relicProjectorFor(entity.id).reproject({ relicStacks: entity.relics.stacks });
+    }
+  }
+
+  /** C6: per-tank relic projector bound to the tank resolver. */
+  private relicProjectorFor(tankId: TankId): RelicStatProjector {
+    let projector = this.tankProjectors.get(tankId);
+    if (!projector) {
+      const sink = this.tankRulesFor(tankId) ?? this.ctx.rules;
+      projector = new RelicStatProjector(
+        sink,
+        this.ctx.rules.relicsById,
+        this.ctx.rules.relicEffectTemplatesById,
+      );
+      this.tankProjectors.set(tankId, projector);
+    }
+    return projector;
   }
 
   /**

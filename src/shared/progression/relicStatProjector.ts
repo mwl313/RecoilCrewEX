@@ -2,10 +2,15 @@ import type {
   RelicDefinition,
   RelicEffectTemplateDefinition,
 } from '../content/schemas/progression';
-import type { MatchRules } from '../rules/matchRules';
 import { statModifier } from '../stats/statModifier';
-import type { TeamProgressionState } from './progressionTypes';
 import { resolveRelicEffectParameters } from './relicEffectParameters';
+import type { StatModifier } from '../stats/statModifier';
+
+/** Any authoritative stat-modifier sink (MatchRules or TankRulesRuntime). */
+export interface RelicModifierSink {
+  addModifier(modifier: StatModifier): void;
+  removeModifiersBySourcePrefix(prefix: string): void;
+}
 
 export interface RelicDamageModifiers {
   incomingPercent: number;
@@ -29,17 +34,17 @@ export class RelicStatProjector {
   private lastKey = '';
 
   constructor(
-    private readonly rules: MatchRules,
+    private readonly sink: RelicModifierSink,
     private readonly relicsById: ReadonlyMap<string, RelicDefinition>,
     private readonly templatesById: ReadonlyMap<string, RelicEffectTemplateDefinition>,
   ) {}
 
   /** Reproject only when stack counts changed. */
-  reproject(state: TeamProgressionState): RelicDamageModifiers {
+  reproject(state: { relicStacks: Record<string, number> }): RelicDamageModifiers {
     const key = JSON.stringify(state.relicStacks);
     if (key === this.lastKey) return this.lastModifiers;
     this.lastKey = key;
-    this.rules.removeModifiersBySourcePrefix('progression:relic:');
+    this.sink.removeModifiersBySourcePrefix('progression:relic:');
 
     const damage: RelicDamageModifiers = {
       incomingPercent: 0,
@@ -107,7 +112,7 @@ export class RelicStatProjector {
                   ? 'progression.xpMultiplier'
                   : stat('statId');
         const percent = num('percentPerStack') * stacks;
-        this.rules.addModifier(
+        this.sink.addModifier(
           statModifier(`relic.${relic.id}.${statId}`, statId, 'multiply', 1 + percent / 100, {
             source,
             priority: 45,
@@ -125,7 +130,7 @@ export class RelicStatProjector {
         // AIR MASTER grants one reusable airborne Dash capability. Its air
         // control stacks, but the capability charge itself does not.
         const flat = effectType === 'airDashCharges' ? amount : amount * stacks;
-        this.rules.addModifier(
+        this.sink.addModifier(
           statModifier(`relic.${relic.id}.${statId}`, statId, 'add', flat, {
             source,
             priority: 45,
@@ -136,7 +141,7 @@ export class RelicStatProjector {
         break;
       }
       case 'zeroDashCooldown': {
-        this.rules.addModifier(
+        this.sink.addModifier(
           statModifier(`relic.${relic.id}.dashCooldown`, 'tank.dashCooldown', 'multiply', 0, {
             source,
             priority: 45,
@@ -184,7 +189,7 @@ export class RelicStatProjector {
   }
 
   private addPercent(relicId: string, statId: string, percent: number, source: string): void {
-    this.rules.addModifier(
+    this.sink.addModifier(
       statModifier(`relic.${relicId}.${statId}`, statId, 'multiply', 1 + percent / 100, {
         source,
         priority: 45,
@@ -206,6 +211,6 @@ export class RelicStatProjector {
       ironWillPercent: 0,
       lastResortPercent: 0,
     };
-    this.rules.removeModifiersBySourcePrefix('progression:relic:');
+    this.sink.removeModifiersBySourcePrefix('progression:relic:');
   }
 }

@@ -115,7 +115,7 @@ export class DamageSystem {
       return { applied: false, killed: false, amount: 0, targetId: 'tank' };
     }
     if (t.deadT > 0 || t.shieldedT > 0) return { applied: false, killed: false, amount: 0, targetId: 'tank' };
-    const modified = this.ctx.progression?.modifyTankDamage(amount, source) ?? amount;
+    const modified = this.ctx.progression?.modifyTankDamage(amount, source, entity?.id) ?? amount;
     if (modified <= 0) return { applied: false, killed: false, amount: 0, targetId: 'tank' };
     const integrityBefore = Math.max(0, t.integrity);
     t.integrity = Math.max(0, t.integrity - modified);
