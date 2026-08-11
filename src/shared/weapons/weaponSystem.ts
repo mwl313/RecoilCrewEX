@@ -232,12 +232,12 @@ export class WeaponSystem {
     const tur = this.entity.turret;
     const slot = this.loadout.secondary;
     if (tur.cannonCooldown > 0) return;
-    this.ctx.progression?.notifyCannonFired();
-    const twinShellAdditionalShots = this.ctx.progression?.twinShellAdditionalShots ?? 0;
+    this.ctx.progression?.notifyCannonFired(this.entity.id);
+    const twinShellAdditionalShots = this.ctx.progression?.twinShellAdditionalShots(this.entity.id) ?? 0;
     const hasTwinShell = twinShellAdditionalShots > 0;
     tur.cannonCooldown =
       this.tankRules.resolve('match.cannonCooldown') *
-      (hasTwinShell ? this.ctx.progression!.twinShellCooldownMultiplier() : 1);
+      (hasTwinShell ? this.ctx.progression!.twinShellCooldownMultiplier(this.entity.id) : 1);
     slot.state.burstsRemaining = this.ctx.rules.matchConfig.cannonBurst - 1 + twinShellAdditionalShots;
     slot.state.burstT = 0;
     slot.state.burstChargeRatio = chargeRatio;

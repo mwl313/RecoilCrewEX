@@ -1191,7 +1191,13 @@ export class ProgressionSystem {
         } satisfies ProgressionRewardEvent,
       });
     }
-    this.dispatchTrigger({ type: 'enemyKilled', enemyId: payload.enemy.id, source: payload.source, weaponId: payload.weaponId });
+    this.dispatchTrigger({
+      type: 'enemyKilled',
+      enemyId: payload.enemy.id,
+      source: payload.source,
+      weaponId: payload.weaponId,
+      ...(progressionTankId !== null ? { tankId: progressionTankId } : {}),
+    });
     this.registry.removeEnemy(payload.enemy.id);
   }
 
@@ -1283,8 +1289,28 @@ export class ProgressionSystem {
   private dispatchTrigger(event: RelicTriggerEvent): void {
     if (!this.isEnabled) return;
     const s = this.ctx.state;
-    for (const [relicId, stacks] of Object.entries(s.teamProgression.relicStacks)) {
-      if (stacks <= 0) continue;
+    let dispatchedAny = false;
+    // C6: dispatch per tank with explicit tank context; Tank A never
+    // receives Tank B's relic triggers.
+    for (const entity of s.fleet.tanks) {
+      if (Object.keys(entity.relics.stacks).length === 0) continue;
+      dispatchedAny = true;
+      this.dispatchRelicStacks(event, entity.relics.stacks, entity.id);
+    }
+    if (!dispatchedAny) {
+      // Legacy team-mirror path for classic single-player tests/debug.
+      this.dispatchRelicStacks(event, s.teamProgression.relicStacks, undefined);
+    }
+  }
+
+  private dispatchRelicStacks(
+    event: RelicTriggerEvent,
+    stacks: Record<string, number>,
+    tankId: number | undefined,
+  ): void {
+    const s = this.ctx.state;
+    for (const [relicId, stackCount] of Object.entries(stacks)) {
+      if (stackCount <= 0) continue;
       const relic = this.ctx.rules.relicsById.get(relicId);
       if (!relic) continue;
       for (const effect of relic.effects) {
@@ -1292,40 +1318,53 @@ export class ProgressionSystem {
         if (!template) continue;
         const handler = this.registry.resolve(template.effectType);
         if (!handler) continue;
-        handler.handle(event, this.ctx, relic, stacks, resolveRelicEffectParameters(template, effect), this.telemetry);
+        const tankEvent = tankId !== undefined ? { ...event, tankId } : event;
+        handler.handle(
+          tankEvent,
+          this.ctx,
+          relic,
+          stackCount,
+          resolveRelicEffectParameters(template, effect),
+          this.telemetry,
+        );
       }
     }
   }
 
-  notifyCannonFired(): void {
+  notifyCannonFired(tankId?: number): void {
     if (!this.isEnabled) return;
-    this.dispatchTrigger({ type: 'cannonFired' });
+    this.dispatchTrigger(tankId !== undefined ? { type: 'cannonFired', tankId } : { type: 'cannonFired' });
   }
 
   notifyDash(): void {
     if (!this.isEnabled) return;
   }
 
-  notifyDashHit(enemyId: number): void {
+  notifyDashHit(enemyId: number, tankId?: number): void {
     if (!this.isEnabled) return;
-    this.dispatchTrigger({ type: 'dashHit', enemyId });
+    this.dispatchTrigger(tankId !== undefined ? { type: 'dashHit', enemyId, tankId } : { type: 'dashHit', enemyId });
   }
 
-  notifyLanded(event: Omit<Extract<RelicTriggerEvent, { type: 'landed' }>, 'type'>): boolean {
+  notifyLanded(
+    event: Omit<Extract<RelicTriggerEvent, { type: 'landed' }>, 'type'>,
+    tankId?: number,
+  ): boolean {
     if (!this.isEnabled) return false;
     const eventStart = this.ctx.events.length;
-    this.dispatchTrigger({ type: 'landed', ...event });
+    this.dispatchTrigger(tankId !== undefined ? { type: 'landed', ...event, tankId } : { type: 'landed', ...event });
     return this.ctx.events.slice(eventStart).some((candidate) => candidate.type === 'groundPoundImpact');
   }
 
-  notifyAirborneTick(dt: number, grounded: boolean): void {
+  notifyAirborneTick(dt: number, grounded: boolean, tankId?: number): void {
     if (!this.isEnabled) return;
-    if (!grounded) this.dispatchTrigger({ type: 'airborneTick', dt });
+    if (!grounded) {
+      this.dispatchTrigger(tankId !== undefined ? { type: 'airborneTick', dt, tankId } : { type: 'airborneTick', dt });
+    }
   }
 
-  notifyWipeout(): void {
+  notifyWipeout(tankId?: number): void {
     if (!this.isEnabled) return;
-    this.dispatchTrigger({ type: 'wipeout' });
+    this.dispatchTrigger(tankId !== undefined ? { type: 'wipeout', tankId } : { type: 'wipeout' });
   }
 
   notifyWaveCleared(waveId: number): void {
@@ -1333,9 +1372,9 @@ export class ProgressionSystem {
     this.dispatchWaveCleared(waveId);
   }
 
-  notifyCannonHit(enemyId: number): void {
+  notifyCannonHit(enemyId: number, tankId?: number): void {
     if (!this.isEnabled) return;
-    this.dispatchTrigger({ type: 'cannonHit', enemyId });
+    this.dispatchTrigger(tankId !== undefined ? { type: 'cannonHit', enemyId, tankId } : { type: 'cannonHit', enemyId });
   }
 
   // ------------------------------------------------------------ damage
@@ -1458,10 +1497,10 @@ export class ProgressionSystem {
     this.telemetry.roadkillKills++;
   }
 
-  twinShellCooldownMultiplier(): number {
+  twinShellCooldownMultiplier(tankId?: number): number {
     if (!this.isEnabled) return 1;
     const relic = this.ctx.rules.relicsById.get('relic.twin_shell');
-    if (!relic || this.twinShellAdditionalShots <= 0) return 1;
+    if (!relic || this.twinShellAdditionalShots(tankId) <= 0) return 1;
     const effect = relic.effects.find((e) => e.templateId === 'relicEffect.twinShell');
     const template = effect ? this.ctx.rules.relicEffectTemplatesById.get(effect.templateId) : undefined;
     const params = effect && template ? resolveRelicEffectParameters(template, effect) : undefined;
@@ -1469,13 +1508,17 @@ export class ProgressionSystem {
   }
 
   /** Every TWIN SHELL stack adds one follow-up Cannon projectile. */
-  get twinShellAdditionalShots(): number {
+  twinShellAdditionalShots(tankId?: number): number {
     if (!this.isEnabled) return 0;
+    const inventory = tankId !== undefined ? this.inventoryFor(tankId) : this.inventory;
+    const tankStacks = Math.max(0, Math.floor(inventory.getStack('relic.twin_shell')));
+    if (tankStacks > 0 || tankId === undefined) return tankStacks;
+    // Legacy team-mirror fallback for classic single-player tests/debug.
     return Math.max(0, Math.floor(this.inventory.getStack('relic.twin_shell')));
   }
 
   get hasTwinShell(): boolean {
-    return this.twinShellAdditionalShots > 0;
+    return this.twinShellAdditionalShots() > 0;
   }
 
   /** Reproject relic stat aggregates (tests/debug). */

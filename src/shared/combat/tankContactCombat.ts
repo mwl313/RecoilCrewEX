@@ -91,7 +91,7 @@ export class TankContactCombat {
         }
         this.ctx.score.addScore(this.ctx.rules.scoring.dashScore, 'DASH');
         this.ctx.combo.addDriverContribution(1, 'DASH');
-        this.ctx.progression?.notifyDashHit(e.id);
+        this.ctx.progression?.notifyDashHit(e.id, tankId);
         pushEvent(this.ctx, 'dashContact', e.x, e.y, e.z, {
           id: e.id,
           value: dashDamage,

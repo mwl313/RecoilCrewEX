@@ -134,7 +134,7 @@ export class DamageSystem {
     pushEvent(this.ctx, 'hit', t.x, t.y, t.z, { value: modified, kind: source });
     this.ctx.eventBus.emit('damage.applied', { targetId: 'tank', targetKind: 'tank', amount: modified, source, weaponId });
     if (t.integrity <= 0) {
-      this.ctx.progression?.notifyWipeout();
+      this.ctx.progression?.notifyWipeout(entity?.id);
       // PHOENIX CORE revive may have reset death state; skip the wipeout
       // penalty when the tank was revived by the relic.
       if (t.deadT <= 0 && t.integrity > 0) {

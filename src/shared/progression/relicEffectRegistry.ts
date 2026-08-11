@@ -5,17 +5,26 @@ import { applyTankIntegrityGain } from '../damage/tankIntegrityGain';
 import type { ProgressionTelemetry } from './progressionTelemetry';
 import { calculateGroundPound, resolveGroundPoundTuning } from './groundPound';
 import { pushEvent } from '../sim/systems/systemContext';
+import type { TankState, TurretState } from '../types';
+import { repairForMaxIntegrityGain } from './maxIntegrityRewardRepair';
 
-export type RelicTriggerEvent =
-  | { type: 'cannonFired' }
-  | { type: 'damageApplied'; targetId: number | string; targetKind: string; amount: number; source: string; weaponId?: string }
-  | { type: 'enemyKilled'; enemyId: number; source: string; weaponId?: string }
-  | { type: 'dashHit'; enemyId: number }
-  | { type: 'landed'; fallDistance: number; impactSpeed: number; x: number; y: number; z: number }
-  | { type: 'airborneTick'; dt: number }
-  | { type: 'waveCleared'; waveId: number }
-  | { type: 'wipeout' }
-  | { type: 'cannonHit'; enemyId: number };
+/** C6: explicit tank context for every relic trigger. */
+export interface RelicTriggerTankContext {
+  tankId?: number;
+}
+
+export type RelicTriggerEvent = RelicTriggerTankContext &
+  (
+    | { type: 'cannonFired' }
+    | { type: 'damageApplied'; targetId: number | string; targetKind: string; amount: number; source: string; weaponId?: string }
+    | { type: 'enemyKilled'; enemyId: number; source: string; weaponId?: string }
+    | { type: 'dashHit'; enemyId: number }
+    | { type: 'landed'; fallDistance: number; impactSpeed: number; x: number; y: number; z: number }
+    | { type: 'airborneTick'; dt: number }
+    | { type: 'waveCleared'; waveId: number }
+    | { type: 'wipeout' }
+    | { type: 'cannonHit'; enemyId: number }
+  );
 
 export interface RelicEffectHandler {
   trigger: string;
@@ -105,13 +114,57 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
   const num = (params: Record<string, unknown>, key: string): number =>
     typeof params[key] === 'number' ? (params[key] as number) : 0;
 
+  /** C6: resolve the event's target tank; null falls back to Tank A. */
+  const resolveTank = (
+    event: RelicTriggerEvent,
+    ctx: SystemContext,
+  ): { body: TankState; turret: TurretState; entity: import('../fleet/state').TankEntityState | null } | null => {
+    if (event.tankId === undefined || event.tankId === null) return null;
+    const entity = ctx.state.fleet.tanks.find((t) => t.id === event.tankId);
+    if (!entity) return null;
+    return { body: entity.body, turret: entity.turret, entity };
+  };
+
+  /** C6: tank-scoped integrity gain with the same event seam. */
+  const gainIntegrity = (
+    ctx: SystemContext,
+    target: ReturnType<typeof resolveTank>,
+    requested: number,
+    reason: 'cannonKillRepair' | 'waveClearRepair' | 'revive',
+  ): void => {
+    if (target) {
+      const max = target.entity
+        ? ctx.fleetSystem?.getTank(target.entity.id)?.rules.resolve('tank.maxIntegrity')
+        : ctx.rules.resolver.resolve('tank.maxIntegrity');
+      const before = target.body.integrity;
+      const maxValue = Math.max(0, max ?? ctx.rules.resolver.resolve('tank.maxIntegrity'));
+      if (requested > 0 && (target.body.integrity > 0 || reason === 'revive')) {
+        target.body.integrity = Math.min(maxValue, target.body.integrity + requested);
+      }
+      const actual = Math.max(0, target.body.integrity - before);
+      if (actual > 0) {
+        pushEvent(ctx, 'tankIntegrityGain', target.body.x, target.body.y + 2.25, target.body.z, {
+          value: actual,
+          kind: reason,
+          deferUntilPlaying: ctx.state.matchFlow !== 'playing',
+          tankId: target.entity?.id,
+        });
+      }
+      return;
+    }
+    applyTankIntegrityGain(ctx, requested, reason, { allowRevive: reason === 'revive' });
+  };
+
   registry.register({
     trigger: 'mgBuffOnCannonFire',
     handle(event, ctx, relic, stacks, params, telemetry) {
       if (event.type !== 'cannonFired') return;
       const percent = num(params, 'percentPerStack') * stacks;
       const duration = num(params, 'durationSeconds');
-      ctx.rules.addModifier(
+      const sink = event.tankId !== undefined
+        ? ctx.fleetSystem?.getTank(event.tankId)?.rules ?? ctx.rules
+        : ctx.rules;
+      sink.addModifier(
         statModifier(`relic.${relic.id}.mgBuff`, 'weapon.mgDamage', 'multiply', 1 + percent / 100, {
           source: `relic:${relic.id}`,
           priority: 55,
@@ -158,7 +211,7 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
     trigger: 'cannonKillHeal',
     handle(event, ctx, relic, stacks, params, telemetry) {
       if (event.type !== 'enemyKilled' || event.source !== 'cannon') return;
-      applyTankIntegrityGain(ctx, num(params, 'amountPerStack') * stacks, 'cannonKillRepair');
+      gainIntegrity(ctx, resolveTank(event, ctx), num(params, 'amountPerStack') * stacks, 'cannonKillRepair');
       count(telemetry, relic.id);
     },
   });
@@ -189,9 +242,10 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
       // splash damages several enemies. This prevents multiplicative
       // cooldown refunds from one area hit.
       if (event.type !== 'cannonHit') return;
-      ctx.state.turret.cannonCooldown = Math.max(
+      const turret = resolveTank(event, ctx)?.turret ?? ctx.state.turret;
+      turret.cannonCooldown = Math.max(
         0,
-        ctx.state.turret.cannonCooldown * (1 - (num(params, 'percentPerStack') * stacks) / 100),
+        turret.cannonCooldown * (1 - (num(params, 'percentPerStack') * stacks) / 100),
       );
       count(telemetry, relic.id);
     },
@@ -201,9 +255,10 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
     trigger: 'dashHitCooldownReduction',
     handle(event, ctx, relic, stacks, params, telemetry) {
       if (event.type !== 'dashHit') return;
-      ctx.state.tank.dashCooldown = Math.max(
+      const body = resolveTank(event, ctx)?.body ?? ctx.state.tank;
+      body.dashCooldown = Math.max(
         0,
-        ctx.state.tank.dashCooldown * (1 - (num(params, 'percentPerStack') * stacks) / 100),
+        body.dashCooldown * (1 - (num(params, 'percentPerStack') * stacks) / 100),
       );
       count(telemetry, relic.id);
     },
@@ -214,7 +269,8 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
     handle(event, ctx, relic, stacks, params, telemetry) {
       if (event.type !== 'airborneTick' || event.dt <= 0) return;
       const extra = (num(params, 'recoveryMultiplierPerStack') - 1) * stacks;
-      ctx.state.tank.dashCooldown = Math.max(0, ctx.state.tank.dashCooldown - event.dt * extra);
+      const body = resolveTank(event, ctx)?.body ?? ctx.state.tank;
+      body.dashCooldown = Math.max(0, body.dashCooldown - event.dt * extra);
       count(telemetry, relic.id);
     },
   });
@@ -265,7 +321,7 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
     trigger: 'waveClearHeal',
     handle(event, ctx, relic, stacks, params, telemetry) {
       if (event.type !== 'waveCleared') return;
-      applyTankIntegrityGain(ctx, num(params, 'amountPerStack') * stacks, 'waveClearRepair');
+      gainIntegrity(ctx, resolveTank(event, ctx), num(params, 'amountPerStack') * stacks, 'waveClearRepair');
       count(telemetry, relic.id);
     },
   });
@@ -274,11 +330,16 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
     trigger: 'revive',
     handle(event, ctx, relic, _stacks, params, telemetry) {
       if (event.type !== 'wipeout') return;
-      if (!registry.consumeOnce(relic.id)) return;
-      const t = ctx.state.tank;
-      const max = ctx.rules.resolver.resolve('tank.maxIntegrity');
+      const key = event.tankId !== undefined ? `${relic.id}:${event.tankId}` : relic.id;
+      if (!registry.consumeOnce(key)) return;
+      const target = resolveTank(event, ctx);
+      const t = target?.body ?? ctx.state.tank;
+      const max = target?.entity
+        ? ctx.fleetSystem?.getTank(target.entity.id)?.rules.resolve('tank.maxIntegrity')
+          ?? ctx.rules.resolver.resolve('tank.maxIntegrity')
+        : ctx.rules.resolver.resolve('tank.maxIntegrity');
       const targetIntegrity = Math.max(1, max * (num(params, 'integrityPercent') / 100));
-      applyTankIntegrityGain(ctx, targetIntegrity - t.integrity, 'revive', { allowRevive: true });
+      gainIntegrity(ctx, target, targetIntegrity - t.integrity, 'revive');
       t.deadT = 0;
       t.shieldedT = Math.max(t.shieldedT, 1);
       const radius = num(params, 'shockwaveRadius');

@@ -322,7 +322,7 @@ export class ProjectileSystem {
         if (firstHitEnemyId === null) firstHitEnemyId = e.id;
       }
     }
-    if (firstHitEnemyId !== null) this.ctx.progression?.notifyCannonHit(firstHitEnemyId);
+    if (firstHitEnemyId !== null) this.ctx.progression?.notifyCannonHit(firstHitEnemyId, sh.ownerTankId);
     for (const b of s.barrels) {
       if (b.exploded) continue;
       const d = dist(sh.x, sh.z, b.x, b.z);

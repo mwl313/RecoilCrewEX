@@ -311,7 +311,7 @@ export class TankRuntime {
       this.ctx.world,
       { dashModel: this.ctx.rules.packId === 'legacy' ? 'legacyImpulse' : 'stateful' },
     );
-    this.ctx.progression.notifyAirborneTick(dt, t.grounded);
+    this.ctx.progression.notifyAirborneTick(dt, t.grounded, this.tankId);
     const landing = this.fallTracker.update({
       grounded: t.grounded,
       previousY,
@@ -324,7 +324,7 @@ export class TankRuntime {
         x: t.x,
         y: t.y,
         z: t.z,
-      });
+      }, this.tankId);
       if (this.ctx.rules.packId !== 'legacy') {
         this.push('tankLanding', t.x, t.y, t.z, {
           value: landing.impactSpeed,
