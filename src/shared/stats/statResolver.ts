@@ -124,44 +124,6 @@ export class StatResolver {
     return value;
   }
 
-  /**
-   * C2: resolve a stat from an external base value using this resolver's
-   * modifiers (adds → multiplies → highest-priority override → clamp →
-   * base cap). Used by per-tank resolvers to compose over the current match
-   * resolver value without sharing modifier state.
-   */
-  resolveWithBase(stat: string, base: number): number {
-    if (!isKnownStat(stat)) throw new Error(`unknown stat id: ${stat}`);
-    const relevant = this.modifiers.filter((m) => m.stat === stat);
-    const adds = relevant.filter((m) => m.operation === 'add');
-    const mults = relevant.filter((m) => m.operation === 'multiply');
-    const overrides = relevant.filter((m) => m.operation === 'override');
-
-    let value = base;
-    for (const add of adds) value += add.value;
-    for (const mult of mults) value *= mult.value;
-
-    if (overrides.length > 0) {
-      let best = overrides[0];
-      for (const candidate of overrides) {
-        if (
-          candidate.priority > best.priority ||
-          (candidate.priority === best.priority && this.modifiers.indexOf(candidate) > this.modifiers.indexOf(best))
-        ) {
-          best = candidate;
-        }
-      }
-      value = best.value;
-    }
-
-    const clampers = relevant.find((m) => m.min !== undefined || m.max !== undefined);
-    if (clampers) {
-      if (clampers.min !== undefined) value = Math.max(clampers.min, value);
-      if (clampers.max !== undefined) value = Math.min(clampers.max, value);
-    }
-    return applyBaseMultiplierCap(stat, this.getBase(stat), value);
-  }
-
   resolveAll(scope?: StatScope | null): StatBlock {
     const out: StatBlock = {};
     for (const stat of Object.keys(this.base)) {

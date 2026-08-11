@@ -78,7 +78,7 @@ export class TankRuntime {
     this.rules = rules;
     this.hooks = hooks;
     this.fallTracker = new AuthoritativeFallTracker(entity.body.grounded, entity.body.y);
-    this.loadout = new LoadoutRuntime(ctx.rules.weapons, ctx.rules.loadout);
+    this.loadout = new LoadoutRuntime(ctx.rules.weapons, rules.selectedLoadoutDefinition);
     this.weaponSystem = new WeaponSystem(ctx, this.loadout, entity, rules);
     const tank = { ...ctx.rules.config.tank } as Record<string, unknown>;
     for (const statId of TANK_STAT_IDS) {
@@ -178,7 +178,7 @@ export class TankRuntime {
       Number.isFinite(aimYaw) &&
       Number.isFinite(aimPitch)
     ) {
-      const limits = this.ctx.rules.loadout.turret;
+      const limits = this.rules.selectedLoadoutDefinition.turret;
       this.gunnerInput.aimYaw = wrapAngle(aimYaw);
       this.gunnerInput.aimPitch = clamp(aimPitch, limits.minPitch, limits.maxPitch);
     }
@@ -263,6 +263,9 @@ export class TankRuntime {
    */
   stepTank(dt: number): void {
     const t = this.entity.body;
+    // F1: expire timed tank-local modifiers (relic buffs etc.) each step;
+    // the tank resolver owns its own timed state.
+    this.rules.updateTimedModifiers(dt);
     const edges = this.driverEdgesConsumed
       ? { dash: false, jump: false }
       : this.driverEdgesPending;

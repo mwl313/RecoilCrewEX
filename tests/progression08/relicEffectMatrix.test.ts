@@ -20,7 +20,7 @@ describe('all 28 shipped relic effects', () => {
     const m = makeMatch();
     own(m, 'relic.heat_sink', 2);
     m.systems.progression.notifyCannonFired();
-    expect(m.rules.resolver.resolve('weapon.mgDamage')).toBeCloseTo(4.2);
+    expect(m.fleetSystem.primary().rules.resolve('weapon.mgDamage')).toBeCloseTo(4.2);
   });
 
   it('03 COVERING FIRE slows the MG-hit target', () => {
@@ -35,7 +35,7 @@ describe('all 28 shipped relic effects', () => {
   it('04 DOUBLE JUMP projects additional authoritative jump charges', () => {
     const m = makeMatch();
     own(m, 'relic.double_jump', 2);
-    expect(m.rules.resolver.resolve('tank.extraJumps')).toBe(2);
+    expect(m.fleetSystem.primary().rules.resolve('tank.extraJumps')).toBe(2);
   });
 
   it('05 VAMPIRE ROUNDS heals only a cannon kill', () => {
@@ -56,7 +56,7 @@ describe('all 28 shipped relic effects', () => {
   it('07 HEARTY TANK adds max integrity before other layers', () => {
     const m = makeMatch();
     own(m, 'relic.hearty_tank', 2);
-    expect(m.rules.resolver.resolve('tank.maxIntegrity')).toBe(140);
+    expect(m.fleetSystem.primary().rules.resolve('tank.maxIntegrity')).toBe(140);
   });
 
   it('08 DASH REFUND reduces remaining cooldown on a dash hit', () => {
@@ -70,15 +70,15 @@ describe('all 28 shipped relic effects', () => {
   it('09 AIR MASTER stacks air control but caps reuse at one', () => {
     const m = makeMatch();
     own(m, 'relic.air_master', 2);
-    expect(m.rules.resolver.resolve('tank.airControl')).toBeCloseTo(BASE_CONFIG.tank.airControl * 1.8);
-    expect(m.rules.resolver.resolve('tank.airDashCharges')).toBe(1);
+    expect(m.fleetSystem.primary().rules.resolve('tank.airControl')).toBeCloseTo(BASE_CONFIG.tank.airControl * 1.8);
+    expect(m.fleetSystem.primary().rules.resolve('tank.airDashCharges')).toBe(1);
   });
 
   it('10 HE PAYLOAD expands splash and knockback stats', () => {
     const m = makeMatch();
     own(m, 'relic.he_payload', 2);
-    expect(m.rules.resolver.resolve('weapon.cannonRadius')).toBeCloseTo(BASE_CONFIG.weapons.cannonRadius * 1.6);
-    expect(m.rules.resolver.resolve('weapon.splashKnockbackMax')).toBeCloseTo(8 * 1.6);
+    expect(m.fleetSystem.primary().rules.resolve('weapon.cannonRadius')).toBeCloseTo(BASE_CONFIG.weapons.cannonRadius * 1.6);
+    expect(m.fleetSystem.primary().rules.resolve('weapon.splashKnockbackMax')).toBeCloseTo(8 * 1.6);
   });
 
   it('11 ROADKILL unlocks speed contact with stack-scaled damage', () => {
@@ -115,7 +115,7 @@ describe('all 28 shipped relic effects', () => {
   it('14 MOMENTUM SHIELD reduces damage at top speed', () => {
     const m = makeMatch();
     own(m, 'relic.momentum_shield');
-    m.state.tank.vx = m.rules.resolver.resolve('tank.forwardSpeed');
+    m.state.tank.vx = m.fleetSystem.primary().rules.resolve('tank.forwardSpeed');
     expect(m.systems.progression.modifyTankDamage(10, 'enemy')).toBe(8);
   });
 
@@ -236,8 +236,8 @@ describe('all 28 shipped relic effects', () => {
   it('27 UNSTOPPABLE zeros dash cooldown and stacks dash damage', () => {
     const m = makeMatch();
     own(m, 'relic.unstoppable', 2);
-    expect(m.rules.resolver.resolve('tank.dashCooldown')).toBe(0);
-    expect(m.rules.resolver.resolve('tank.dashContactDamage')).toBeCloseTo(BASE_CONFIG.tank.dashContactDamage * 2);
+    expect(m.fleetSystem.primary().rules.resolve('tank.dashCooldown')).toBe(0);
+    expect(m.fleetSystem.primary().rules.resolve('tank.dashContactDamage')).toBeCloseTo(BASE_CONFIG.tank.dashContactDamage * 2);
   });
 
   it('28 APEX PREDATOR recognizes a modern elite reward class', () => {

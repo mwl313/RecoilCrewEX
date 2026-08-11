@@ -173,7 +173,10 @@ describe('Machine Gun resolution and authority', () => {
     const match = new Match('mg-cadence', 'overclocked', pack);
     match.state.enemies.length = 0;
     match.state.tank.shieldedT = 999;
-    match.rules.addModifier(statModifier('max-rate', 'weapon.mgRate', 'multiply', 10, { stacking: 'stack' }));
+    // F1: tank-local modifier on the firing tank's resolver.
+    match.runtime.fleetSystem.primary().rules.addModifier(
+      statModifier('max-rate', 'weapon.mgRate', 'multiply', 10, { stacking: 'stack' }),
+    );
     match.setGunnerInput({ aimYaw: 0, aimPitch: 0, primary: true, secondary: false, ability: false });
     let shots = 0;
     const ticks = 120;
@@ -183,7 +186,7 @@ describe('Machine Gun resolution and authority', () => {
       expect(tickShots).toBeLessThanOrEqual(1);
       shots += tickShots;
     }
-    expect(resolveMachineGunRoundsPerSecond(match.rules.resolver)).toBe(24.75);
+    expect(resolveMachineGunRoundsPerSecond(match.runtime.fleetSystem.primary().rules)).toBe(24.75);
     expect(shots).toBeGreaterThanOrEqual(98);
     expect(shots).toBeLessThanOrEqual(100);
   });

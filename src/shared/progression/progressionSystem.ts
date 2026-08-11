@@ -26,7 +26,6 @@ import { applyMaxIntegrityRewardRepair } from './maxIntegrityRewardRepair';
 import { repairForMaxIntegrityGain } from './maxIntegrityRewardRepair';
 import { pushEvent } from '../sim/systems/systemContext';
 import type { TankId } from '../fleet/ownership';
-import { archetypeFactorFor } from '../fleet/archetypes';
 
 export interface ProgressionDebugState {
   flow: string;
@@ -1384,17 +1383,9 @@ export class ProgressionSystem {
     ctx2: { enemy: EnemyState; weaponId?: string; tankId?: number },
   ): number {
     if (!this.isEnabled) return amount;
-    // M10: per-tank archetype weapon factors apply to the firing tank only.
-    if (ctx2.tankId !== undefined && (source === 'mg' || source === 'cannon')) {
-      const entity = this.ctx.state.fleet.tanks.find((t) => t.id === ctx2.tankId);
-      if (entity) {
-        const factor = archetypeFactorFor(
-          entity.archetypeId,
-          source === 'mg' ? 'weapon.mgDamage' : 'weapon.cannonDamage',
-        );
-        return amount * factor * this.weaponDamageMultiplier(amount, source, ctx2, ctx2.tankId);
-      }
-    }
+    // F1: weapon damage already resolves through the firing tank's rules
+    // (including its archetype factor exactly once). Only relic/conditional
+    // multipliers are applied here.
     return amount * this.weaponDamageMultiplier(amount, source, ctx2, ctx2.tankId);
   }
 
@@ -1524,10 +1515,25 @@ export class ProgressionSystem {
   /** Reproject relic stat aggregates (tests/debug). */
   projectionRefresh(): void {
     this.projector.reproject(this.ctx.state.teamProgression);
+    this.mirrorTeamRelicStacksToPrimaryTank();
     // C6: reproject every tank's relic stacks into its own resolver.
     for (const entity of this.ctx.state.fleet.tanks) {
       this.relicProjectorFor(entity.id).reproject({ relicStacks: entity.relics.stacks });
     }
+  }
+
+  /**
+   * F1 legacy adapter (classic single-player only): when the primary tank
+   * has no relic inventory of its own, seed it from the team relic mirror so
+   * legacy tests/UI resolve through the authoritative tank resolver. This is
+   * explicitly named and is removed when the team mirror is deleted (F6).
+   */
+  private mirrorTeamRelicStacksToPrimaryTank(): void {
+    const s = this.ctx.state;
+    if (s.fleet.tanks.length !== 1) return;
+    const primary = s.fleet.tanks[0];
+    if (primary.relics.stacks && Object.keys(primary.relics.stacks).length > 0) return;
+    primary.relics.stacks = { ...s.teamProgression.relicStacks };
   }
 
   /** C6: per-tank relic projector bound to the tank resolver. */
@@ -1646,7 +1652,9 @@ export class ProgressionSystem {
         phaseDashInvulnerable: this.inventory.has('relic.phase_dash') && t.dashState !== undefined && t.dashState !== 'inactive',
       },
       triggers: {
-        phoenixConsumed: this.registry.wasConsumed('relic.phoenix_core'),
+        phoenixConsumed:
+          this.registry.wasConsumed('relic.phoenix_core:0') ||
+          this.registry.wasConsumed('relic.phoenix_core'),
         safeHavenLastWaveId: this.lastSafeHavenWaveId,
         activeEnemyDebuffs: this.registry.size(),
         aerialMasterEligible: this.inventory.has('relic.aerial_master') && !t.grounded,

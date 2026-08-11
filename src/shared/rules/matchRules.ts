@@ -84,6 +84,10 @@ export class MatchRules {
   readonly spawnDirector: SpawnDirectorDefinition;
   readonly loadout: LoadoutDefinition;
   readonly weapons: ReadonlyMap<string, WeaponDefinition>;
+  /** F1: per-id tank definitions for per-tank rig/footprint resolution. */
+  readonly tankById: ReadonlyMap<string, TankDefinition>;
+  /** F1: per-id loadout definitions for per-tank loadout resolution. */
+  readonly loadoutById: ReadonlyMap<string, LoadoutDefinition>;
   readonly enemies: ReadonlyMap<string, EnemyDefinition>;
   readonly projectiles: ReadonlyMap<string, ProjectileDefinition>;
   readonly enemyLevelCurves: ReadonlyMap<string, EnemyLevelCurveDefinition>;
@@ -140,6 +144,8 @@ export class MatchRules {
     bundle: DemoRulesBundle;
     difficultyModifiers: StatModifier[];
     tank: TankDefinition;
+    tankById?: Iterable<[string, TankDefinition]>;
+    loadoutById?: Iterable<[string, LoadoutDefinition]>;
     hordeDirector?: HordeDirectorDefinition | null;
     progression?: MatchRulesProgressionContent;
   }) {
@@ -162,6 +168,10 @@ export class MatchRules {
     this.spawnDirector = deepFreeze(options.bundle.spawnDirector);
     this.loadout = deepFreeze(options.bundle.loadout);
     this.weapons = deepFreeze(new Map(Object.entries(options.bundle.weapons)));
+    this.tankById = deepFreeze(new Map(options.tankById ?? [[options.tank.id, options.tank]]));
+    this.loadoutById = deepFreeze(
+      new Map(options.loadoutById ?? [[options.bundle.loadout.id, options.bundle.loadout]]),
+    );
     this.enemies = deepFreeze(new Map(Object.entries(options.bundle.enemies)));
     this.projectiles = deepFreeze(new Map(Object.entries(options.bundle.projectiles)));
     this.enemyLevelCurves = deepFreeze(new Map(Object.entries(options.bundle.enemyLevelCurves)));
@@ -266,6 +276,8 @@ export class MatchRules {
       },
       difficultyModifiers,
       tank: pack.getTank(mode.tank),
+      tankById: packTanks(pack),
+      loadoutById: packLoadouts(pack),
       ...(mode.hordeDirector ? { hordeDirector: pack.getHordeDirector(mode.hordeDirector) } : {}),
       ...(pack.has('progressionDefinitions', 'progression.mainStage')
         ? { progression: buildProgressionContent(pack) }
@@ -311,6 +323,8 @@ export class MatchRules {
       bundle,
       difficultyModifiers,
       tank: createLegacyDefaultTankDefinition(),
+      tankById: [[createLegacyDefaultTankDefinition().id, createLegacyDefaultTankDefinition()]],
+      loadoutById: [[bundle.loadout.id, bundle.loadout]],
     });
   }
 
@@ -534,6 +548,16 @@ function packWeapons(pack: ContentPack): Record<string, WeaponDefinition> {
   const out: Record<string, WeaponDefinition> = {};
   for (const id of pack.ids('weapons')) out[id] = pack.getWeapon(id);
   return out;
+}
+
+/** F1: per-id tank definitions (per-tank rig/footprint resolution). */
+function packTanks(pack: ContentPack): Array<[string, TankDefinition]> {
+  return pack.ids('tanks').map((id) => [id, pack.getTank(id)]);
+}
+
+/** F1: per-id loadout definitions (per-tank loadout resolution). */
+function packLoadouts(pack: ContentPack): Array<[string, LoadoutDefinition]> {
+  return pack.ids('loadouts').map((id) => [id, pack.getLoadout(id)]);
 }
 
 function packEnemies(pack: ContentPack): Record<string, EnemyDefinition> {

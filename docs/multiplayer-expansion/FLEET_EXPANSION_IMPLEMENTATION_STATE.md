@@ -22,7 +22,8 @@ the authoritative engineering methodology is
   implemented the core fleet systems, but the finalization design and
   progress audit identify remaining shared/primary authority couplings that
   must be removed before merge.
-- **Current phase:** F0 — Authority and recovery state (complete; F1 next)
+- **Current phase:** F1 — Isolated tank rules and archetypes (complete; F2
+  next)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
@@ -48,8 +49,8 @@ the authoritative engineering methodology is
 
 | Phase | Status | Exit summary |
 | --- | --- | --- |
-| F0 Authority and recovery state | COMPLETE | finalization docs + state; baseline captured; no gameplay change |
-| F1 Isolated tank rules and archetypes | NOT STARTED | direct tank resolver; stat-domain audit; single archetype factor; per-tank rig/loadout; revision isolation |
+| F0 Authority and recovery state | COMPLETE (`313371b`) | finalization docs + state; baseline captured; no gameplay change |
+| F1 Isolated tank rules and archetypes | COMPLETE | direct tank resolver; stat-domain audit; single archetype factor; per-tank rig/loadout; revision isolation |
 | F2 Tank-local relic runtime | NOT STARTED | source/target event identity; correct routing; per-tank capabilities/once-state/debuffs; indirect attribution; relic matrix |
 | F3 Live per-tank rewards | NOT STARTED | tank reward state; no global reward flow; layered hotkey input; auto-dismiss reveal; concurrent rewards |
 | F4 Netcode identity and protocol | NOT STARTED | mandatory op identity; server-filtered local op log; strict predictor filtering; protocol bump |
@@ -566,6 +567,15 @@ implementation report.
 - C10: occurrence audit performed and classified in the final report;
   remaining legacy anchors are documented (no fleet-critical hidden
   fallbacks).
+- F0 (`313371b`): finalization docs + state; baseline captured.
+- F1: direct tank-owned resolution (bridge removed); per-tank rig/loadout
+  binding; single archetype factor; per-tank timed modifier ticking;
+  `tests/fleet/tankRulesIsolation.test.ts` — 5/5 PASS.
+- F1 broader: fleet/progression/weapons/combat/movement/netcode/pickups/
+  relics/horde — 95 files, 648 tests PASS.
+- F1: `npx tsc --noEmit` — PASS; `npm run build` — PASS.
+- F1: `npm test` — 221/227 files PASS, 1673/1680 tests PASS (documented
+  pre-existing baseline failures only).
 
 ### C1 pre-existing failure status (reproduced at C0 in an isolated worktree)
 

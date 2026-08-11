@@ -8,12 +8,13 @@ describe('relic trigger effects (progression08)', () => {
     m.state.teamProgression.relicStacks['relic.heat_sink'] = 1;
     m.systems.progression.projectionRefresh();
     m.systems.progression.notifyCannonFired();
-    expect(m.rules.resolver.resolve('weapon.mgDamage')).toBeCloseTo(3 * 1.2);
+    expect(m.fleetSystem.primary().rules.resolve('weapon.mgDamage')).toBeCloseTo(3 * 1.2);
   });
 
   it('HEAT SINK affects authoritative MG hits, refreshes, and expires in simulation time', () => {
     const m = makeMatch();
     m.state.teamProgression.relicStacks['relic.heat_sink'] = 1;
+    m.systems.progression.projectionRefresh();
     m.systems.progression.notifyCannonFired();
     const primaryTank = m.fleetSystem.primary();
     const fireContext = {
@@ -45,9 +46,9 @@ describe('relic trigger effects (progression08)', () => {
     step(m, 60);
     m.systems.progression.notifyCannonFired();
     step(m, 89);
-    expect(m.rules.resolver.resolve('weapon.mgDamage')).toBeCloseTo(3.6);
+    expect(m.fleetSystem.primary().rules.resolve('weapon.mgDamage')).toBeCloseTo(3.6);
     step(m, 2);
-    expect(m.rules.resolver.resolve('weapon.mgDamage')).toBeCloseTo(3);
+    expect(m.fleetSystem.primary().rules.resolve('weapon.mgDamage')).toBeCloseTo(3);
   });
 
   it('VAMPIRE ROUNDS heals on cannon kills', () => {

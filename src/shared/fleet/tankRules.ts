@@ -15,6 +15,8 @@ import { StatResolver } from '../stats/statResolver';
 import { MOVEMENT_STAT_IDS, TANK_STAT_IDS, WEAPON_STAT_IDS } from '../stats/statIds';
 import type { GameConfig } from '../config';
 import type { TankRigDefinition } from '../content/schemas/tank';
+import type { TankDefinition } from '../content/schemas/tank';
+import type { LoadoutDefinition } from '../content/schemas/loadout';
 import { archetypeById } from './archetypes';
 
 export class TankRulesRuntime {
@@ -84,9 +86,24 @@ export class TankRulesRuntime {
     return this.matchRules;
   }
 
-  /** Resolved rig for this tank's weapon mount geometry. */
+  /** F1: selected tank definition from the archetype binding. */
+  get selectedTankDefinition(): TankDefinition {
+    return this.matchRules.tankById.get(this.tankDefinitionId) ?? this.matchRules.tank;
+  }
+
+  /** F1: selected loadout definition from the archetype binding. */
+  get selectedLoadoutDefinition(): LoadoutDefinition {
+    return this.matchRules.loadoutById.get(this.loadoutDefinitionId) ?? this.matchRules.loadout;
+  }
+
+  /** F1: resolved rig from the selected tank definition. */
   get rig(): TankRigDefinition {
-    return this.matchRules.tank.rig;
+    return this.selectedTankDefinition.rig;
+  }
+
+  /** F1: selected loadout (runtime construction seam). */
+  get loadoutDefinition(): LoadoutDefinition {
+    return this.selectedLoadoutDefinition;
   }
 
   get rulesRevision(): number {
@@ -97,15 +114,9 @@ export class TankRulesRuntime {
     return this.tankMovementRev;
   }
 
-  /** Per-tank resolved stat from the independent resolver. */
+  /** F1: direct tank-owned resolution; never composes over the match value. */
   resolve(statId: string): number {
-    // Compose over the match resolver's current value (difficulty and any
-    // still-match-scoped upgrade/relic modifiers) so tank-local modifiers
-    // layer on top without sharing modifier state. Until C3/C6 migrate
-    // progression/relic modifiers onto tanks, this keeps single-tank weapon
-    // behavior byte-identical while isolating per-tank additions.
-    const matchBase = this.matchRules.resolver.resolve(statId);
-    return this.resolver.resolveWithBase(statId, matchBase);
+    return this.resolver.resolve(statId);
   }
 
   /** Authored base value for the stat (cap math / diagnostics). */
