@@ -47,6 +47,27 @@ export default defineConfig({
     },
     {
       command: 'node dist-server/index.js',
+      url: 'http://localhost:8091/?test=1',
+      reuseExistingServer: true,
+      timeout: 20_000,
+      env: { PORT: '8091', GAME_MODE: 'mode.mainStage', FLEET_DEV_PRESET: 'one-solo' },
+    },
+    {
+      command: 'node dist-server/index.js',
+      url: 'http://localhost:8092/?test=1',
+      reuseExistingServer: true,
+      timeout: 20_000,
+      env: { PORT: '8092', GAME_MODE: 'mode.mainStage', FLEET_DEV_PRESET: 'three-solo' },
+    },
+    {
+      command: 'node dist-server/index.js',
+      url: 'http://localhost:8093/?test=1',
+      reuseExistingServer: true,
+      timeout: 20_000,
+      env: { PORT: '8093', GAME_MODE: 'mode.mainStage', FLEET_DEV_PRESET: 'split-two-solo' },
+    },
+    {
+      command: 'node dist-server/index.js',
       url: 'http://localhost:8094/?test=1',
       reuseExistingServer: true,
       timeout: 20_000,

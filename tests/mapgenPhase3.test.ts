@@ -223,6 +223,9 @@ describe('server room arena lifecycle', () => {
     for (let i = 0; i < 30 * 90; i++) manager.tick(1 / 30);
     expect(room.phase).toBe('results');
     manager.handle(a, { t: 'rematch', modifier: 'none' });
+    // F6 supersession: rematch requires every connected player to vote.
+    expect(room.phase).toBe('results');
+    manager.handle(b, { t: 'rematch', modifier: 'none' });
     expect(room.phase).toBe('lobby');
     manager.handle(a, { t: 'ready', ready: true });
     manager.handle(b, { t: 'ready', ready: true });

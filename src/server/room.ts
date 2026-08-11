@@ -7,12 +7,14 @@ import type { ContentPack } from '../shared/content/contentPack';
 import type { DriverInput, GunnerInput, MatchResults, ModifierId, Role } from '../shared/types';
 import type { PlayerAssignment, PlayerId, TankId, TankStation } from '../shared/fleet/ownership';
 import { FLEET_DEFAULT_TANK_ID, roleToStation } from '../shared/fleet/ownership';
+import { identityColorForTank } from '../shared/fleet/tankIdentity';
 import type { FleetLobbyView } from '../shared/fleet/lobby';
 import {
   emptyFleetLobby,
   fleetLobbyAssignments,
   isFleetPreset,
   isFleetStation,
+  stationsForMode,
   validateFleetLobby,
   type FleetPresetId,
 } from '../shared/fleet/lobby';
@@ -162,6 +164,65 @@ const ASSET_READY_TIMEOUT_SECONDS = 15;
 const TEST_DAMAGE_ENABLED = process.env.ALLOW_TEST_DAMAGE === '1';
 /** M04 development preset: two online Solo tanks (no lobby UI yet). */
 const FLEET_DEV_PRESET = process.env.FLEET_DEV_PRESET ?? '';
+
+/**
+ * F7 qualification presets (test servers only, like `two-solo`): layouts
+ * that the public lobby presets do not cover (1 Solo, 3 Solo, Split+Solo,
+ * Split+2 Solo). Each mode list is authoritative server-side; clients never
+ * influence the layout.
+ */
+const DEV_FLEET_PRESETS: Record<string, Array<'solo' | 'split'>> = {
+  'one-solo': ['solo'],
+  'two-solo': ['solo', 'solo'],
+  'three-solo': ['solo', 'solo', 'solo'],
+  'split-solo': ['split', 'solo'],
+  'split-two-solo': ['split', 'solo', 'solo'],
+};
+
+function devFleetAssignments(
+  preset: string,
+  players: ReadonlyArray<{ playerId: PlayerId }>,
+): PlayerAssignment[] | null {
+  const modes = DEV_FLEET_PRESETS[preset];
+  if (!modes) return null;
+  const slots: Array<{ tankId: TankId; station: TankStation }> = [];
+  modes.forEach((mode, tankId) => {
+    for (const station of stationsForMode(mode)) slots.push({ tankId, station });
+  });
+  if (slots.length !== players.length) return null;
+  return players.map((p, index) => ({
+    playerId: p.playerId,
+    tankId: slots[index].tankId,
+    station: slots[index].station,
+  }));
+}
+
+/** F7: lobby layout for the dev qualification presets (test servers only). */
+function devFleetLobby(preset: string): FleetLobbyView | null {
+  // Presets with at most two stations keep the classic sharedCrew lobby
+  // (join capacity and readiness are compatible); startMatch still applies
+  // the authoritative dev assignment. Larger layouts need real station
+  // slots so every client can join and ready.
+  const needsLobbyLayout =
+    preset === 'one-solo' ||
+    preset === 'three-solo' ||
+    preset === 'split-solo' ||
+    preset === 'split-two-solo';
+  if (!needsLobbyLayout) return null;
+  const modes = DEV_FLEET_PRESETS[preset];
+  if (!modes) return null;
+  return {
+    revision: 0,
+    preset: 'custom',
+    tanks: modes.map((mode, tankId) => ({
+      tankId,
+      identityColorId: identityColorForTank(tankId).id,
+      controlMode: mode,
+      archetypeId: 'tank.default',
+      stations: stationsForMode(mode).map((station) => ({ station, playerId: null })),
+    })),
+  };
+}
 
 function randomCode(): string {
   let out = '';
@@ -368,7 +429,7 @@ export class RoomManager {
       loadingT: 0,
       pendingMatchId: null,
       assetReady: new Map(),
-      fleetLobby: emptyFleetLobby('sharedCrew'),
+      fleetLobby: devFleetLobby(FLEET_DEV_PRESET) ?? emptyFleetLobby('sharedCrew'),
       countdownEndsAtWallMs: null,
       chat: [],
       chatSequence: 0,
@@ -858,12 +919,21 @@ export class RoomManager {
     }
     if (t === 'testHealTank') {
       if (!TEST_DAMAGE_ENABLED || room.phase !== 'running' || !room.match) return;
-      room.match.state.tank.integrity = room.match.runtime.cfg.tank.maxIntegrity;
+      const maxIntegrity = room.match.runtime.cfg.tank.maxIntegrity;
+      room.match.state.tank.integrity = maxIntegrity;
       room.match.state.tank.deadT = 0;
       // Qualification clients intentionally idle through the full horde
       // timeline. The test-only heal also grants a run-length shield so the
       // soak measures density instead of terminating on AFK combat damage.
       room.match.state.tank.shieldedT = Math.max(room.match.state.tank.shieldedT, 600);
+      // F7: also heal the requesting client's own tank so fleet
+      // qualification scenarios stay alive regardless of primary mirror.
+      const myTank = room.match.state.fleet.tanks.find((e) => e.id === client.tankId);
+      if (myTank) {
+        myTank.body.integrity = maxIntegrity;
+        myTank.body.deadT = 0;
+        myTank.body.shieldedT = Math.max(myTank.body.shieldedT, 600);
+      }
       return;
     }
     if (t === 'testImpulseEnemyByDef') {
@@ -907,6 +977,70 @@ export class RoomManager {
       tank.y = runtime.world.groundHeightAt(tank.x, tank.z) + height;
       tank.grounded = false;
       runtime.resetFallTrackingFromAuthority();
+      return;
+    }
+    // F7 qualification hooks (test servers only). Every hook derives the
+    // target tank from the authenticated client assignment; clients never
+    // supply ownership.
+    if (t === 'testGrantTankXp') {
+      if (!TEST_DAMAGE_ENABLED || room.phase !== 'running' || !room.match) return;
+      const value = typeof raw.value === 'number' && Number.isFinite(raw.value)
+        ? Math.max(0, Math.floor(raw.value))
+        : 0;
+      if (value > 0) room.match.runtime.systems.progression.addTankXp(client.tankId, value);
+      return;
+    }
+    if (t === 'testSpawnXpShard') {
+      if (!TEST_DAMAGE_ENABLED || room.phase !== 'running' || !room.match) return;
+      const tank = room.match.state.fleet.tanks.find((e) => e.id === client.tankId);
+      if (!tank) return;
+      const value = typeof raw.value === 'number' && Number.isFinite(raw.value)
+        ? Math.max(1, Math.floor(raw.value))
+        : 1;
+      const fallback = { x: tank.body.x, z: tank.body.z };
+      const x = typeof raw.x === 'number' && Number.isFinite(raw.x) ? raw.x : fallback.x;
+      const z = typeof raw.z === 'number' && Number.isFinite(raw.z) ? raw.z : fallback.z;
+      room.match.runtime.systems.xpShards.spawn(value, x, z, client.playerId, client.tankId);
+      return;
+    }
+    if (t === 'testTeleportTank') {
+      if (!TEST_DAMAGE_ENABLED || room.phase !== 'running' || !room.match) return;
+      const tank = room.match.state.fleet.tanks.find((e) => e.id === client.tankId);
+      if (!tank) return;
+      const x = typeof raw.x === 'number' && Number.isFinite(raw.x) ? raw.x : tank.body.x;
+      const z = typeof raw.z === 'number' && Number.isFinite(raw.z) ? raw.z : tank.body.z;
+      tank.body.x = x;
+      tank.body.z = z;
+      tank.body.y = room.match.runtime.world.groundHeightAt(x, z);
+      tank.body.vx = 0;
+      tank.body.vy = 0;
+      tank.body.vz = 0;
+      tank.body.grounded = true;
+      return;
+    }
+    if (t === 'testRepairTank') {
+      if (!TEST_DAMAGE_ENABLED || room.phase !== 'running' || !room.match) return;
+      const tank = room.match.state.fleet.tanks.find((e) => e.id === client.tankId);
+      if (tank) {
+        tank.body.integrity = room.match.runtime.cfg.tank.maxIntegrity;
+        tank.body.deadT = 0;
+      }
+      return;
+    }
+    if (t === 'testClearEnemies') {
+      if (!TEST_DAMAGE_ENABLED || room.phase !== 'running' || !room.match) return;
+      room.match.state.enemies.length = 0;
+      return;
+    }
+    if (t === 'testForceResults') {
+      if (!TEST_DAMAGE_ENABLED || room.phase !== 'running' || !room.match) return;
+      const runtime = room.match.runtime;
+      const s = runtime.state;
+      if (s.phase !== 'results') {
+        s.phase = 'results';
+        s.matchFlow = 'clear';
+        runtime.results = runtime.results ?? runtime.mode.computeResults();
+      }
       return;
     }
     if (t === 'leave') {
@@ -1127,17 +1261,16 @@ export class RoomManager {
     // Production multiplayer runs the main-stage horde loop. The room's
     // content metadata is authoritative when present (tests and fixture
     // servers keep the Demo mode); the live server pins mode.mainStage.
-    const twoSolo = FLEET_DEV_PRESET === 'two-solo' && room.players.length === 2;
     const archetypeIds = new Map<TankId, string>(
       room.fleetLobby.tanks.map((t) => [t.tankId, t.archetypeId || defaultArchetypeId()]),
     );
-    const assignments: PlayerAssignment[] = twoSolo
-      ? room.players.map((p, index) => ({
-          playerId: p.playerId,
-          tankId: index,
-          station: 'solo' as const,
-        }))
-      : fleetLobbyAssignments(room.fleetLobby);
+    // F7: test-server fleet layouts (one-solo, three-solo, split-solo,
+    // split-two-solo, and the existing two-solo) assign authoritative
+    // tanks/stations from the dev preset; production rooms always use the
+    // validated lobby layout.
+    const assignments: PlayerAssignment[] =
+      devFleetAssignments(FLEET_DEV_PRESET, room.players) ??
+      fleetLobbyAssignments(room.fleetLobby);
     for (const player of room.players) {
       const assignment = assignments.find((a) => a.playerId === player.playerId);
       const client = [...this.clients.values()].find(

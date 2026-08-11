@@ -18,11 +18,12 @@ the authoritative engineering methodology is
 
 ## Status
 
-- **Status:** **FINALIZATION IN PROGRESS** — the correction branch preserved
-  and implemented the core fleet systems; F0–F6 finalization phases are
-  complete locally. F7 (full qualification and release audit) is next.
-- **Current phase:** F6 — Compatibility removal and fleet UX finishing
-  (complete; F7 next)
+- **Status:** **COMPLETE** — the correction branch preserved and implemented
+  the core fleet systems; finalization phases F0–F7 are complete locally
+  with all binding gates passing (only the documented pre-existing
+  environmental unit-test baseline remains). Branch is local, unmerged,
+  unpushed.
+- **Current phase:** F7 — Full qualification and release audit (complete)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
@@ -53,9 +54,9 @@ the authoritative engineering methodology is
 | F2 Tank-local relic runtime | COMPLETE (`6f0656f`) | source/target event identity; correct routing; per-tank capabilities/once-state/debuffs; indirect attribution; relic matrix |
 | F3 Live per-tank rewards | COMPLETE (`571d0e7`) | tank reward state; no global reward flow; layered hotkey input; auto-dismiss reveal; concurrent rewards |
 | F4 Netcode identity and protocol | COMPLETE (`42a9e6e`) | mandatory op identity; server-filtered local op log; strict predictor filtering; protocol bump |
-| F5 Cannon/collision hardening | COMPLETE | unified earliest TOI; target mass/resistance; full separation; high-speed sweeps |
-| F6 Compatibility and fleet UX | COMPLETE | derived progression DTO; rig marker height; per-archetype binding; rematch vote; reconnect rewards |
-| F7 Full qualification | NOT STARTED | all gates; eight-layout browser matrix; soak; final report |
+| F5 Cannon/collision hardening | COMPLETE (`eb19aaa`) | unified earliest TOI; target mass/resistance; full separation; high-speed sweeps |
+| F6 Compatibility and fleet UX | COMPLETE (`d789a5b`) | derived progression DTO; rig marker height; per-archetype binding; rematch vote; reconnect rewards |
+| F7 Full qualification | COMPLETE (final report) | all gates; eight-layout browser matrix (34/34 E2E); perf probe; occurrence audit; final report |
 
 ## Correction authority hierarchy
 

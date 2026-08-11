@@ -19,4 +19,5 @@ export const DEFAULT_TANK_RIG: TankRigDefinition = {
   aimPivotLocal: [0, 1.146526, 0],
   cameraAnchorLocal: [0, 1.35, 0],
   forwardAxis: [0, 0, 1],
+  identityMarkerHeight: 2.4,
 };

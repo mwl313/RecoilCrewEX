@@ -12,12 +12,18 @@ test('new match resets progression state (rematch/reconnect recovery)', async ({
   await page.evaluate(() => {
     (window as unknown as { __recoil: { progression: { xp(v: number): void } } }).__recoil.progression.xp(50);
   });
+  // F3 supersession: rewards are live; the match flow never becomes a
+  // paused selection state. The tank receives an active offer instead.
   await page.waitForFunction(() => {
-    const s = (window as unknown as { __recoil: { state(): { matchFlow: string } | null } }).__recoil.state();
-    return s?.matchFlow === 'upgradeSelection';
+    const s = (window as unknown as { __recoil: { state(): any } }).__recoil.state();
+    return s?.matchFlow === 'playing' && s?.fleet?.tanks?.[0]?.progression?.activeLevelUp != null;
   });
   await page.evaluate(() => {
     (window as unknown as { __recoil: { progression: { submitUpgrade(i: number): void } } }).__recoil.progression.submitUpgrade(0);
+  });
+  await page.waitForFunction(() => {
+    const s = (window as unknown as { __recoil: { state(): any } }).__recoil.state();
+    return s?.fleet?.tanks?.[0]?.progression?.levelUpOffersCompleted === 1;
   });
   const progressed = await page.evaluate(() =>
     (window as unknown as { __recoil: { state(): { fleet: { players: Array<{ progression: { level: number } }> } } } }).__recoil.state(),

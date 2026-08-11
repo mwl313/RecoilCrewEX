@@ -31,6 +31,13 @@ async function waitForTenChests(page: Page): Promise<ChestSnapshot[]> {
     const state = (window as unknown as { __recoil: { state(): { chests: ChestSnapshot[] } | null } }).__recoil.state();
     return state?.chests.filter((chest) => chest.source === 'mapStart').length === 10;
   });
+  // Chests spend 0.5 s in the transient `spawning` phase; both clients must
+  // settle on the same closed lifecycle before comparing the shared set.
+  await page.waitForFunction(() => {
+    const state = (window as unknown as { __recoil: { state(): { chests: ChestSnapshot[] } | null } }).__recoil.state();
+    const mapChests = state?.chests.filter((chest) => chest.source === 'mapStart') ?? [];
+    return mapChests.length === 10 && mapChests.every((chest) => chest.lifecycle === 'closed');
+  });
   return page.evaluate(() => {
     const state = (window as unknown as { __recoil: { state(): { chests: ChestSnapshot[] } } }).__recoil.state();
     return state.chests.filter((chest) => chest.source === 'mapStart').sort((a, b) => a.id - b.id);

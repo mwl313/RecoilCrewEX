@@ -819,7 +819,31 @@ async function resumeOnline(
   }
 }
 
+let onlineStartLock: Promise<void> | null = null;
+
+/**
+ * Serialized online start. A mid-round reconnect can deliver `joined` and
+ * the first snapshot concurrently; without this lock both would create a
+ * GameClient (duplicate canvases, stale input listeners). The first start
+ * wins and later callers await the same promise.
+ */
 async function startOnline(
+  r: Role,
+  world: ArenaWorld | null,
+  matchId?: string,
+  announceInitial = true,
+  tankId: TankId = localTankId,
+): Promise<void> {
+  if (onlineStartLock) return onlineStartLock;
+  onlineStartLock = runStartOnline(r, world, matchId, announceInitial, tankId);
+  try {
+    await onlineStartLock;
+  } finally {
+    onlineStartLock = null;
+  }
+}
+
+async function runStartOnline(
   r: Role,
   world: ArenaWorld | null,
   matchId?: string,
@@ -1258,6 +1282,15 @@ if (TEST_MODE) {
     },
     testImpulse: (defId: string, horizontal: number, vertical: number) => {
       net.send({ t: 'testImpulseEnemyByDef', defId, horizontal, vertical });
+    },
+    fleetTest: {
+      grantTankXp: (value: number) => net.send({ t: 'testGrantTankXp', value }),
+      spawnXpShard: (value: number, x?: number, z?: number) =>
+        net.send({ t: 'testSpawnXpShard', value, x, z }),
+      teleportTank: (x: number, z: number) => net.send({ t: 'testTeleportTank', x, z }),
+      repairTank: () => net.send({ t: 'testRepairTank' }),
+      clearEnemies: () => net.send({ t: 'testClearEnemies' }),
+      forceResults: () => net.send({ t: 'testForceResults' }),
     },
     landing: {
       events: () => landingDebugEvents.map((event) => ({ ...event })),
