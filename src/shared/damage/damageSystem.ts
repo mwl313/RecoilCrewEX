@@ -98,6 +98,11 @@ export class DamageSystem {
     tankId?: TankId,
   ): DamageResult {
     const s = this.ctx.state;
+    // C7: MG/Dash never damage tanks (allied or self); friendly cannon is
+    // the only player weapon that damages another tank.
+    if (source === 'mg' || source === 'dash') {
+      return { applied: false, killed: false, amount: 0, targetId: 'tank' };
+    }
     let t = s.tank;
     if (tankId !== undefined) {
       assertValidTankId(tankId);

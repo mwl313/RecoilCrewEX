@@ -15,6 +15,17 @@ import {
 } from './projectileCollision';
 
 /**
+ * C7: centralized equivalent cannon self-splash damage. Owner self-damage is
+ * 100% of this value; allied friendly-cannon damage is 50% before target
+ * defenses.
+ */
+export function resolveCannonSelfSplashDamage(
+  sh: Pick<ShellState, 'combat' | 'chargeRatio'>,
+): number {
+  return sh.combat ? 5 + 7 * (sh.chargeRatio ?? 0) : 5;
+}
+
+/**
  * Authoritative projectile system: spawns shells for weapons, advances every
  * shell (weapon-fired and enemy-fired), resolves collisions, and emits
  * damage requests plus `projectile.impacted` bus events.
@@ -186,6 +197,35 @@ export class ProjectileSystem {
       sh.x = end.x;
       sh.y = end.y;
       sh.z = end.z;
+      if (sh.kind === 'cannon') {
+        // C7: swept allied tank hurt-volume collision runs before
+        // ground/obstacle/enemy finalization so a shell never passes through
+        // an allied tank. The owner is ignored (launch grace; its blast
+        // self-splash is resolved separately).
+        const projectileRadius = 0.7;
+        let allyToi: number | undefined;
+        for (const t of livingTankBodies(this.ctx)) {
+          if (t.tankId === sh.ownerTankId) continue;
+          const capsule = resolveTankHurtCapsule(t);
+          const toi = segmentVerticalCapsuleFirstToi(
+            start,
+            end,
+            capsule,
+            sh.tankHitRadius ?? projectileRadius,
+          );
+          if (toi !== undefined && (allyToi === undefined || toi < allyToi)) {
+            allyToi = toi;
+          }
+        }
+        if (allyToi !== undefined) {
+          const impact = pointOnSegment(start, end, allyToi);
+          sh.x = impact.x;
+          sh.y = impact.y;
+          sh.z = impact.z;
+          this.explode(sh);
+          continue;
+        }
+      }
       if (sh.kind === 'tower') {
         // C2: tower shells remain alive until they hit a tank, hit the
         // world, or expire — they are never dropped after one update.
@@ -337,12 +377,12 @@ export class ProjectileSystem {
         ? this.ctx.state.fleet.tanks.find((e) => e.id === sh.ownerTankId)?.body
         : null;
     const splashTarget = ownerBody ?? (sh.ownerTankId === undefined ? s.tank : null);
+    const equivalentSelfDamage = resolveCannonSelfSplashDamage(sh);
     if (splashTarget) {
       const tankD = dist(sh.x, sh.z, splashTarget.x, splashTarget.z);
       if (tankD < radius + 1.5) {
-        const tankSplash = combat ? 5 + 7 * (sh.chargeRatio ?? 0) : 5;
         this.ctx.damage.applyTank(
-          tankSplash,
+          equivalentSelfDamage,
           'splash',
           sh.weaponId,
           {
@@ -351,6 +391,59 @@ export class ProjectileSystem {
           },
           sh.ownerTankId,
         );
+      }
+    }
+    // C7: friendly cannon resolves independently for every allied tank in
+    // the blast. Damage = equivalent self-splash × 0.5, then the target's
+    // defenses (the shooter's Friendly Shield never applies). Knockback is
+    // the full authored radial impulse; the owner is excluded (its firing
+    // recoil is the only owner impulse).
+    if (sh.kind === 'cannon' && sh.ownerTankId !== undefined && sh.ownerTankId !== null) {
+      const blastRadius = radius + 1.5;
+      for (const ally of s.fleet.tanks) {
+        if (ally.id === sh.ownerTankId || ally.body.deadT > 0) continue;
+        const d = dist(sh.x, sh.z, ally.body.x, ally.body.z);
+        if (d >= blastRadius) continue;
+        this.ctx.damage.applyTank(
+          equivalentSelfDamage * 0.5,
+          'friendlyCannon',
+          sh.weaponId,
+          {
+            sourcePosition: { x: sh.x, y: sh.y, z: sh.z },
+            kind: 'explosive',
+          },
+          ally.id,
+        );
+        const kbRadius = Math.max(
+          0.001,
+          combat ? radius * combat.knockbackRadiusMultiplier : radius,
+        );
+        const falloff = Math.pow(
+          Math.max(0, 1 - d / kbRadius),
+          combat?.knockbackFalloffExponent ?? 1.25,
+        );
+        const horizontal =
+          (combat?.knockbackMin ?? 1.5) +
+          ((combat?.knockbackMax ?? 8) - (combat?.knockbackMin ?? 1.5)) * falloff;
+        const vertical = (combat?.knockbackVertical ?? 2.5) * falloff;
+        const dirX = d > 0.001 ? (ally.body.x - sh.x) / d : 0;
+        const dirZ = d > 0.001 ? (ally.body.z - sh.z) / d : 0;
+        const ivx = horizontal * dirX;
+        const ivz = horizontal * dirZ;
+        const ivy = vertical;
+        const len = Math.hypot(ivx, ivy, ivz);
+        if (len <= 0.001) continue;
+        this.ctx.impulses.apply({
+          sourceId: sh.weaponId ?? 'cannon',
+          kind: 'cannon',
+          direction: { x: ivx / len, y: ivy / len, z: ivz / len },
+          magnitude: len,
+          yawImpulse: 0,
+          rollImpulse: 0,
+          verticalScale: 1,
+          launchThreshold: 0.25,
+          tankId: ally.id,
+        });
       }
     }
     // Knockback is a separate effect from damage: radial impulse pushes

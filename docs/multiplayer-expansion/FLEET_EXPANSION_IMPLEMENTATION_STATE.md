@@ -19,8 +19,8 @@ the authoritative engineering methodology is
 - **Status:** **CORRECTION REQUIRED** — the fleet foundation is preserved,
   but the release-blocking ownership/authority defects in the full code audit
   must be repaired before merge.
-- **Current phase:** C6 — Tank-local relic projection and triggers
-  (complete; C7 next)
+- **Current phase:** C7 — Allied cannon impact, damage, and knockback
+  (complete; C8 next)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
@@ -49,8 +49,8 @@ upgrades player-owned. Progression is tank-owned (`TankId`).
 | C3 Tank-owned progression | COMPLETE (`df11370`) | TankProgressionState; sourceTankId XP; paired Split offers; player stats only |
 | C4 Identity colors + XP shard lifecycle | COMPLETE (`8764ff1`) | stable colors; locked→neutral shards; per-instance renderer |
 | C5 Overhead triangular marker | COMPLETE (`a7a30bb`) | one identity-color marker per multiplayer tank |
-| C6 Tank-local relic runtime | COMPLETE | per-tank projector/triggers/capabilities; target-aware effects |
-| C7 Allied cannon | NOT STARTED | allied shell collision; friendlyCannon 0.5×; target shield; full knockback |
+| C6 Tank-local relic runtime | COMPLETE (`0cc4c61`) | per-tank projector/triggers/capabilities; target-aware effects |
+| C7 Allied cannon | COMPLETE | allied shell collision; friendlyCannon 0.5×; target shield; full knockback |
 | C8 Collision + fleet lifecycle | NOT STARTED | corrected solver; disable/repair/defeat state |
 | C9 Live rewards, horde, archetypes | NOT STARTED | tank reward flow; per-client relevance everywhere; complete archetypes |
 | C10 Qualification and release audit | NOT STARTED | full gates; classification; final report |
@@ -504,6 +504,15 @@ implementation report.
   changed).
 - C6: `npm test` — 218/224 files PASS, 1657/1664 tests PASS (documented
   pre-existing baseline failures; no new regressions).
+- C7 focused: `tests/fleet/friendlyCannon.test.ts` — 5/5 PASS.
+- C7 broader: fleet/weapons/combat/netcode/progression/pickups/movement/
+  relics/horde — 93 files, 637 tests PASS (only the known `chargeScaling`
+  flake).
+- C7: `npx tsc --noEmit` — PASS; `npm run build` — PASS (no generated file
+  changed).
+- C7: `npm test` — 218/225 files PASS, 1661/1669 tests PASS (documented
+  pre-existing baseline failures plus the known `chargeScaling` flake; no
+  new regressions).
 
 ### C1 pre-existing failure status (reproduced at C0 in an isolated worktree)
 
@@ -541,9 +550,10 @@ C4 — Tank identity colors and XP shard ownership lifecycle: stable
 C5 — Multiplayer overhead triangular markers: one camera-facing identity-
 C6 — Complete tank-local relic projection and triggers: per-tank relic
 C7 — Allied cannon impact, damage, and knockback: cannon shells sweep allied
-tank hurt volumes; `friendlyCannon` damage = 0.5× equivalent self-splash
-before target defenses; target Friendly Shield reduces damage (not
-knockback); full radial allied tank impulse with owner launch grace.
+C8 — Harden allied tank collision and fleet lifecycle: per-archetype
+footprint/mass; exact-overlap fallback; correct closing velocity; 2–4
+iterative passes; world/boundary re-resolution; high-speed substeps/sweep;
+no contact damage; complete disabled/repair/defeat state.
 
 ## Authoritative files
 

@@ -10,6 +10,7 @@ export type DamageSource =
   | 'bug'
   | 'crash'
   | 'splash'
+  | 'friendlyCannon'
   | 'relic'
   | 'roadkill'
   | 'enemy'
@@ -22,7 +23,7 @@ export function isGunnerWeaponDamage(source: DamageSource): boolean {
 
 /** Cannon splash is the authoritative self-damage source in ProjectileSystem. */
 export function isCannonSelfDamage(source: DamageSource): boolean {
-  return source === 'cannon' || source === 'splash';
+  return source === 'cannon' || source === 'splash' || source === 'friendlyCannon';
 }
 
 export interface DamageTags {
