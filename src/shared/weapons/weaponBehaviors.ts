@@ -4,18 +4,26 @@ import { weaponStat } from './weaponDefinition';
 import { WeaponBehaviorRegistry } from './weaponBehaviorRegistry';
 import type { WeaponRuntimeState } from './weaponRuntimeState';
 import { computeWeaponMountWorldPose, resolveTerrainSafeMuzzle } from '../vehicle/tankRigGeometry';
-import { resolveCannonShotProfile } from './cannonShotProfile';
+import { resolveCannonShotProfileFor } from './cannonShotProfile';
 import { rayVerticalBodyHitDistance } from '../enemies/enemyCollisionGeometry';
-import { weaponAttribution } from '../fleet/attribution';
+import { weaponAttributionFor } from '../fleet/attribution';
 import { assertTankExists } from '../fleet/combat';
+import type { WeaponFireContext } from './weaponFireContext';
 
 /**
  * World muzzle origin + direction resolved from the shared tank rig
  * geometry (gameplay04 M4/M5). Every weapon behavior reads this one source
  * so authoritative shots and rendered VFX use identical geometry.
  */
-export function muzzleWorld(ctx: SystemContext): { x: number; y: number; z: number; dx: number; dy: number; dz: number } {
-  const mount = computeWeaponMountWorldPose(ctx.state.tank, ctx.state.turret, ctx.rules.tank.rig);
+export function muzzleWorld(
+  ctx: SystemContext,
+  context: WeaponFireContext,
+): { x: number; y: number; z: number; dx: number; dy: number; dz: number } {
+  const mount = computeWeaponMountWorldPose(
+    context.entity.body,
+    context.entity.turret,
+    context.rules.rig,
+  );
   const origin = resolveTerrainSafeMuzzle(mount, (x, z) => ctx.world.groundHeightAt(x, z));
   return {
     x: origin.x,
@@ -33,11 +41,13 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
   registry.register({
     id: 'weapon.hitscan',
     fire(ctx, weapon, _runtime, request) {
+      const context = request?.context;
+      if (!context) throw new Error('weapon fire requires a WeaponFireContext');
       const s = ctx.state;
-      const muzzle = muzzleWorld(ctx);
+      const muzzle = muzzleWorld(ctx, context);
       const actionSeq = request?.actionSeq;
-      assertTankExists(ctx, ctx.activeTankId);
-      const spread = weaponStat(weapon, 'weapon.mgSpread', ctx.rules.config.weapons.mgSpread);
+      assertTankExists(ctx, context.tankId);
+      const spread = weaponStat(weapon, 'weapon.mgSpread', context.rules.config.weapons.mgSpread);
       const dx = muzzle.dx + (Math.random() - 0.5) * spread;
       const dy = muzzle.dy + (Math.random() - 0.5) * spread;
       const dz = muzzle.dz + (Math.random() - 0.5) * spread;
@@ -56,14 +66,14 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
           verticalScale: weaponStat(weapon, 'weapon.recoilVerticalScale', 1),
           launchThreshold: weaponStat(weapon, 'weapon.recoilGroundLaunchThreshold', 0.25),
           sourceActionSeq: actionSeq,
-          tankId: ctx.activeTankId,
+          tankId: context.tankId,
         },
       );
-      const range = ctx.rules.resolver.resolve('weapon.mgRange');
+      const range = context.rules.resolve('weapon.mgRange');
       // Runtime progression/items own weapon modifiers through StatResolver.
       // Reading the frozen weapon statBlock here bypasses effects such as
       // HEAT SINK and MG damage level-up cards.
-      const damage = ctx.rules.resolver.resolve('weapon.mgDamage');
+      const damage = context.rules.resolve('weapon.mgDamage');
       let bestT = range;
       let bestEnemy: (typeof s.enemies)[number] | null = null;
       for (const e of s.enemies) {
@@ -126,7 +136,8 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
         tz: nz,
         value: tracerDistance,
         actionSeq,
-        playerId: ctx.ownership.gunnerPlayerId ?? undefined,
+        playerId: context.ownership.gunnerPlayerId ?? undefined,
+        tankId: context.tankId,
       });
       ctx.eventBus.emit('weapon.fired', { weaponId: weapon.id, slot: 'primary', kind: 'mg' });
 
@@ -140,7 +151,7 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
           damage,
           'mg',
           weapon.id,
-          weaponAttribution(ctx, 'mg', weapon.id),
+          weaponAttributionFor(context, 'mg', weapon.id),
         );
         return;
       }
@@ -149,7 +160,7 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
         const hitY = muzzle.y + ny * bestBarrelT;
         const hitZ = muzzle.z + nz * bestBarrelT;
         pushEvent(ctx, 'mgHit', hitX, hitY, hitZ, { id: bestBarrel.id, kind: 'barrel', value: damage });
-        ctx.damage.applyBarrel(bestBarrel, damage, weaponAttribution(ctx, 'mg', weapon.id));
+        ctx.damage.applyBarrel(bestBarrel, damage, weaponAttributionFor(context, 'mg', weapon.id));
       }
     },
   });
@@ -157,14 +168,20 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
   registry.register({
     id: 'weapon.projectile',
     fire(ctx, weapon, _runtime, request) {
+      const context = request?.context;
+      if (!context) throw new Error('weapon fire requires a WeaponFireContext');
       const s = ctx.state;
-      const tur = s.turret;
-      const muzzle = muzzleWorld(ctx);
+      const muzzle = muzzleWorld(ctx, context);
       const actionSeq = request?.actionSeq;
       const chargeRatio = request?.chargeRatio ?? 0;
-      const profile = resolveCannonShotProfile(ctx, weapon, chargeRatio);
-      tur.cannonFlash = 0.12;
-      assertTankExists(ctx, ctx.activeTankId);
+      const profile = resolveCannonShotProfileFor(
+        context.rules,
+        weapon,
+        chargeRatio,
+        context.rules.shared.matchConfig.recoilImpulse,
+      );
+      context.entity.turret.cannonFlash = 0.12;
+      assertTankExists(ctx, context.tankId);
       ctx.recoil.apply(
         {
           sourceId: weapon.id,
@@ -176,7 +193,7 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
           verticalScale: weaponStat(weapon, 'weapon.recoilVerticalScale', 1),
           launchThreshold: weaponStat(weapon, 'weapon.recoilGroundLaunchThreshold', 0.25),
           sourceActionSeq: actionSeq,
-          tankId: ctx.activeTankId,
+          tankId: context.tankId,
         },
       );
       pushEvent(ctx, 'shot', muzzle.x, muzzle.y, muzzle.z, {
@@ -186,7 +203,8 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
         ty: muzzle.dy,
         tz: muzzle.dz,
         actionSeq,
-        playerId: ctx.ownership.gunnerPlayerId ?? undefined,
+        playerId: context.ownership.gunnerPlayerId ?? undefined,
+        tankId: context.tankId,
       });
       ctx.eventBus.emit('weapon.fired', { weaponId: weapon.id, slot: 'secondary', kind: 'cannon', chargeRatio: profile.chargeRatio });
       ctx.projectiles.spawn(
@@ -202,8 +220,8 @@ export function createBuiltinWeaponBehaviors(): WeaponBehaviorRegistry {
           knockbackFalloffExponent: profile.knockbackFalloffExponent,
           chargeRatio: profile.chargeRatio,
           visualScale: profile.visualScale,
-          ownerTankId: ctx.ownership.tankId,
-          ownerPlayerId: ctx.ownership.gunnerPlayerId ?? undefined,
+          ownerTankId: context.tankId,
+          ownerPlayerId: context.ownership.gunnerPlayerId ?? undefined,
         },
       );
       if (profile.chargeRatio > 0) s.stats.chargedCannonShots++;

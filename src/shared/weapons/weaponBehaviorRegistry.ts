@@ -1,11 +1,14 @@
 import type { SystemContext } from '../sim/systems/systemContext';
 import type { WeaponDefinition } from './weaponDefinition';
 import type { WeaponRuntimeState } from './weaponRuntimeState';
+import type { WeaponFireContext } from './weaponFireContext';
 
 export interface WeaponFireRequest {
   actionSeq?: number;
   /** Combat 05: charge ratio of the fired cannon shell (0 = normal). */
   chargeRatio?: number;
+  /** C2: explicit firing tank context; fleet weapon paths require it. */
+  context: WeaponFireContext;
 }
 
 export interface WeaponBehavior {

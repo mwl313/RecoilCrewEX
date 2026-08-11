@@ -2,12 +2,13 @@ import { angleDiff, clamp, lerp, wrapAngle } from '../math';
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { GunnerInput } from '../types';
 import type { TankEntityState } from '../fleet/state';
-import { archetypeFactorFor } from '../fleet/archetypes';
+import type { TankRulesRuntime } from '../fleet/tankRules';
 import { createBuiltinWeaponBehaviors } from './weaponBehaviors';
 import { weaponStat } from './weaponDefinition';
 import type { LoadoutRuntime } from './loadoutRuntime';
 import { WeaponBehaviorRegistry } from './weaponBehaviorRegistry';
 import { machineGunShotInterval, resolveMachineGunRoundsPerSecond } from './machineGunStats';
+import type { WeaponFireContext } from './weaponFireContext';
 
 /**
  * Authoritative weapon system: tracks the turret, enforces per-slot
@@ -30,8 +31,22 @@ export class WeaponSystem {
     readonly loadout: LoadoutRuntime,
     /** Per-tank entity this weapon system belongs to (M03+). */
     private readonly entity: TankEntityState,
+    /** C2: per-tank resolved rules used by every weapon path. */
+    private readonly tankRules: TankRulesRuntime,
   ) {
     this.behaviors = createBuiltinWeaponBehaviors();
+  }
+
+  /** C2: explicit firing context for the owning tank. */
+  private fireContext(actionSeq?: number): WeaponFireContext {
+    return {
+      tankId: this.entity.id,
+      entity: this.entity,
+      rules: this.tankRules,
+      loadout: this.loadout,
+      ownership: this.ctx.ownershipFor(this.entity.id),
+      actionSeq,
+    };
   }
 
   /** Reset edge latches and burst bookkeeping (stale/clear input path). */
@@ -122,11 +137,14 @@ export class WeaponSystem {
     }
     if (held && !slot.state.edgeDown) pushEvent(this.ctx, 'shot', t.x, t.y + 1.5, t.z, { kind: 'mgStart' });
     if (held && tur.mgCooldown <= 0) {
-      const resolvedRate = resolveMachineGunRoundsPerSecond(this.ctx.rules.resolver);
+      const resolvedRate = resolveMachineGunRoundsPerSecond(this.tankRules);
       tur.mgCooldown += machineGunShotInterval(resolvedRate);
       const actionSeq = this.pendingActionSeq;
       this.pendingActionSeq = undefined;
-      this.behaviors.require(slot.definition.behaviorId).fire(this.ctx, slot.definition, slot.state, { actionSeq });
+      this.behaviors.require(slot.definition.behaviorId).fire(this.ctx, slot.definition, slot.state, {
+        actionSeq,
+        context: this.fireContext(actionSeq),
+      });
       tur.mgFiring = true;
     } else if (!held) {
       tur.mgFiring = false;
@@ -202,6 +220,7 @@ export class WeaponSystem {
         this.behaviors.require(slot.definition.behaviorId).fire(this.ctx, slot.definition, slot.state, {
           actionSeq,
           chargeRatio: slot.state.burstChargeRatio,
+          context: this.fireContext(actionSeq),
         });
       }
     }
@@ -217,8 +236,7 @@ export class WeaponSystem {
     const twinShellAdditionalShots = this.ctx.progression?.twinShellAdditionalShots ?? 0;
     const hasTwinShell = twinShellAdditionalShots > 0;
     tur.cannonCooldown =
-      this.ctx.rules.matchConfig.cannonCooldown *
-      archetypeFactorFor(this.entity.archetypeId, 'weapon.cannonCooldown') *
+      this.tankRules.resolve('match.cannonCooldown') *
       (hasTwinShell ? this.ctx.progression!.twinShellCooldownMultiplier() : 1);
     slot.state.burstsRemaining = this.ctx.rules.matchConfig.cannonBurst - 1 + twinShellAdditionalShots;
     slot.state.burstT = 0;
@@ -226,6 +244,7 @@ export class WeaponSystem {
     this.behaviors.require(slot.definition.behaviorId).fire(this.ctx, slot.definition, slot.state, {
       actionSeq: this.pendingActionSeq,
       chargeRatio,
+      context: this.fireContext(this.pendingActionSeq),
     });
     this.pendingActionSeq = undefined;
   }

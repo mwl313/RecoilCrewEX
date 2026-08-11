@@ -187,9 +187,12 @@ export class ProjectileSystem {
       sh.y = end.y;
       sh.z = end.z;
       if (sh.kind === 'tower') {
+        // C2: tower shells remain alive until they hit a tank, hit the
+        // world, or expire — they are never dropped after one update.
+        let towerConsumed = false;
         for (const t of livingTankBodies(this.ctx)) {
           const td = dist(sh.x, sh.z, t.x, t.z);
-          if (td < 1.05 && t.deadT <= 0) {
+          if (td < 1.05) {
             this.ctx.damage.applyTank(
               this.ctx.rules.config.enemies.towerShotDamage,
               'tower',
@@ -205,9 +208,25 @@ export class ProjectileSystem {
               value: this.ctx.rules.config.enemies.towerShotDamage,
               kind: 'tower',
             });
+            towerConsumed = true;
             break;
           }
         }
+        if (!towerConsumed) {
+          const ground = this.ctx.world.groundHeightAt(sh.x, sh.z);
+          if (sh.y <= ground + 0.05) {
+            towerConsumed = true;
+          } else {
+            for (const o of this.ctx.world.obstacles) {
+              if (pointInBox(sh.x, sh.z, o.x, o.z, o.w + 1.8, o.d + 1.8)) {
+                towerConsumed = true;
+                break;
+              }
+            }
+          }
+        }
+        if (towerConsumed || sh.life <= 0) continue;
+        keep.push(sh);
         continue;
       }
       const h = this.ctx.world.groundHeightAt(sh.x, sh.z);
@@ -279,6 +298,7 @@ export class ProjectileSystem {
       value: radius,
       kind: 'cannon',
       chargeRatio: sh.chargeRatio,
+      ...(sh.ownerTankId !== undefined ? { tankId: sh.ownerTankId } : {}),
     });
     const innerRatio = resolver.resolve('weapon.splashInnerRatio');
     const innerMult = resolver.resolve('weapon.splashInnerMultiplier');
@@ -310,13 +330,28 @@ export class ProjectileSystem {
         this.ctx.damage.applyBarrel(b, 999, shellAttribution);
       }
     }
-    const tankD = dist(sh.x, sh.z, s.tank.x, s.tank.z);
-    if (tankD < radius + 1.5) {
-      const tankSplash = combat ? 5 + 7 * (sh.chargeRatio ?? 0) : 5;
-      this.ctx.damage.applyTank(tankSplash, 'splash', sh.weaponId, {
-        sourcePosition: { x: sh.x, y: sh.y, z: sh.z },
-        kind: 'explosive',
-      });
+    // C2: self-splash targets the shell owner tank. Legacy shells without an
+    // owner id keep the documented single-tank compatibility projection.
+    const ownerBody =
+      sh.ownerTankId !== undefined && sh.ownerTankId !== null
+        ? this.ctx.state.fleet.tanks.find((e) => e.id === sh.ownerTankId)?.body
+        : null;
+    const splashTarget = ownerBody ?? (sh.ownerTankId === undefined ? s.tank : null);
+    if (splashTarget) {
+      const tankD = dist(sh.x, sh.z, splashTarget.x, splashTarget.z);
+      if (tankD < radius + 1.5) {
+        const tankSplash = combat ? 5 + 7 * (sh.chargeRatio ?? 0) : 5;
+        this.ctx.damage.applyTank(
+          tankSplash,
+          'splash',
+          sh.weaponId,
+          {
+            sourcePosition: { x: sh.x, y: sh.y, z: sh.z },
+            kind: 'explosive',
+          },
+          sh.ownerTankId,
+        );
+      }
     }
     // Knockback is a separate effect from damage: radial impulse pushes
     // enemies away (never the tank; content sets tank multiplier to 0).

@@ -15,19 +15,27 @@ describe('relic trigger effects (progression08)', () => {
     const m = makeMatch();
     m.state.teamProgression.relicStacks['relic.heat_sink'] = 1;
     m.systems.progression.notifyCannonFired();
-    const muzzle = muzzleWorld(m.systems);
+    const primaryTank = m.fleetSystem.primary();
+    const fireContext = {
+      tankId: 0,
+      entity: primaryTank.entity,
+      rules: primaryTank.rules,
+      loadout: primaryTank.weaponSystem.loadout,
+      ownership: m.systems.ownershipFor(0),
+    };
+    const muzzle = muzzleWorld(m.systems, fireContext);
     const enemy = spawnEnemy(m, 'enemy.scrapBug', muzzle.x + muzzle.dx * 5, muzzle.z + muzzle.dz * 5);
     enemy.y = muzzle.y + muzzle.dy * 5 - 0.6;
     const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const hp = enemy.hp;
     const primary = m.fleetSystem.primary().weaponSystem.loadout.primary;
-    // C1: weapon behaviors require an explicit active TankId; the legacy
+    // C1/C2: weapon behaviors require an explicit firing context; the
     // direct-fire seam establishes the sole tank's identity around the call.
     m.systems.activeTankId = 0;
     try {
       m.fleetSystem.primary().weaponSystem.behaviors
         .require(primary.definition.behaviorId)
-        .fire(m.systems, primary.definition, primary.state);
+        .fire(m.systems, primary.definition, primary.state, { context: fireContext });
     } finally {
       m.systems.activeTankId = null;
     }

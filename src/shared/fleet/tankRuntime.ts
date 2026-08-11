@@ -79,7 +79,7 @@ export class TankRuntime {
     this.hooks = hooks;
     this.fallTracker = new AuthoritativeFallTracker(entity.body.grounded, entity.body.y);
     this.loadout = new LoadoutRuntime(ctx.rules.weapons, ctx.rules.loadout);
-    this.weaponSystem = new WeaponSystem(ctx, this.loadout, entity);
+    this.weaponSystem = new WeaponSystem(ctx, this.loadout, entity, rules);
     const tank = { ...ctx.rules.config.tank } as Record<string, unknown>;
     for (const statId of TANK_STAT_IDS) {
       const key = statId.slice('tank.'.length);
@@ -343,7 +343,13 @@ export class TankRuntime {
         return !!ob && (ob.type === 'crusher' || ob.type === 'factory' || ob.type === 'wall');
       });
       if (hardHit) {
-        this.ctx.damage.applyTank(4, 'crash');
+        this.ctx.damage.applyTank(
+          4,
+          'crash',
+          undefined,
+          { kind: 'collision' },
+          this.tankId,
+        );
         this.push(
           'crash',
           t.x,

@@ -73,7 +73,13 @@ describe('per-tank runtime (M03)', () => {
     expect(tankRules.archetypeId).toBe('tank.default');
     const block = tankRules.movementBlock();
     expect(block.tank.forwardSpeed).toBeGreaterThan(0);
-    expect(tankRules.resolver).toBe(runtime.rules.resolver);
+    // C2 supersession: the per-tank resolver is genuinely independent; it
+    // composes over the match resolver's current values but is never the
+    // same object (tank-local modifiers cannot leak).
+    expect(tankRules.resolver).not.toBe(runtime.rules.resolver);
+    expect(tankRules.resolve('tank.maxIntegrity')).toBe(
+      runtime.rules.resolver.resolve('tank.maxIntegrity'),
+    );
   });
 
   it('keeps deterministic one-tank simulation parity through the fleet system', () => {

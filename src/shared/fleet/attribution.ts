@@ -8,6 +8,7 @@
  */
 import type { PlayerId, TankId, TankStation } from './ownership';
 import type { SystemContext } from '../sim/systems/systemContext';
+import type { WeaponFireContext } from '../weapons/weaponFireContext';
 
 export type CombatAttributionKind =
   | 'mg'
@@ -53,6 +54,27 @@ export function weaponAttribution(
   return {
     sourcePlayerId: ownership.gunnerPlayerId,
     sourceTankId: tankId,
+    sourceStation: station,
+    sourceKind: kind,
+    sourceWeaponId: weaponId,
+  };
+}
+
+/** C2: attribution built from the explicit firing-tank context. */
+export function weaponAttributionFor(
+  context: WeaponFireContext,
+  kind: 'mg' | 'cannon',
+  weaponId?: string,
+): CombatAttribution {
+  const station: TankStation | null =
+    context.ownership.driverPlayerId === context.ownership.gunnerPlayerId
+      ? 'solo'
+      : context.ownership.gunnerPlayerId !== null
+        ? 'gunner'
+        : null;
+  return {
+    sourcePlayerId: context.ownership.gunnerPlayerId,
+    sourceTankId: context.tankId,
     sourceStation: station,
     sourceKind: kind,
     sourceWeaponId: weaponId,

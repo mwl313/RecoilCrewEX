@@ -1,6 +1,12 @@
 import type { StatResolver } from '../stats/statResolver';
 import { BASE_MULTIPLIER_CAPS } from '../stats/statCaps';
 
+/** Resolver surface needed for cadence (match or per-tank runtime). */
+export interface CadenceResolver {
+  getBase(stat: string): number;
+  resolve(stat: string): number;
+}
+
 export const MACHINE_GUN_DAMAGE_CAP_MULTIPLIER = BASE_MULTIPLIER_CAPS['weapon.mgDamage'];
 export const MACHINE_GUN_RANGE_CAP_MULTIPLIER = BASE_MULTIPLIER_CAPS['weapon.mgRange'];
 export const MACHINE_GUN_RATE_CAP_MULTIPLIER = BASE_MULTIPLIER_CAPS['weapon.mgRate'];
@@ -10,7 +16,7 @@ export const MACHINE_GUN_RATE_CAP_MULTIPLIER = BASE_MULTIPLIER_CAPS['weapon.mgRa
  * Level-up/relic modifiers resolve first, the mode multiplier composes next,
  * and the final result is bounded to 2.25x the authored base rate.
  */
-export function resolveMachineGunRoundsPerSecond(resolver: StatResolver): number {
+export function resolveMachineGunRoundsPerSecond(resolver: CadenceResolver): number {
   const baseRate = resolver.getBase('weapon.mgRate');
   const weaponRate = resolver.resolve('weapon.mgRate');
   const modeMultiplier = resolver.resolve('match.mgRate');

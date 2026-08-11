@@ -19,8 +19,8 @@ the authoritative engineering methodology is
 - **Status:** **CORRECTION REQUIRED** — the fleet foundation is preserved,
   but the release-blocking ownership/authority defects in the full code audit
   must be repaired before merge.
-- **Current phase:** C1 — Remove identity fallbacks and scope protocol
-  authority (complete; C2 next)
+- **Current phase:** C2 — True per-tank rules and explicit weapon context
+  (complete; C3 next)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
@@ -44,8 +44,8 @@ upgrades player-owned. Progression is tank-owned (`TankId`).
 | Phase | Status | Exit summary |
 | --- | --- | --- |
 | C0 Correct authority and recovery state | COMPLETE (`c74421e`) | correction docs + state; no gameplay change |
-| C1 Identity fallbacks and protocol authority | COMPLETE | invalid TankId fails safe; local acks; mandatory impulse tankId; Solo actions |
-| C2 Per-tank rules and weapon context | NOT STARTED | real per-tank resolver; WeaponFireContext; correct origin/recoil/ownership |
+| C1 Identity fallbacks and protocol authority | COMPLETE (`1aa04d8`) | invalid TankId fails safe; local acks; mandatory impulse tankId; Solo actions |
+| C2 Per-tank rules and weapon context | COMPLETE | real per-tank resolver; WeaponFireContext; correct origin/recoil/ownership |
 | C3 Tank-owned progression | NOT STARTED | TankProgressionState; sourceTankId XP; paired Split offers; player stats only |
 | C4 Identity colors + XP shard lifecycle | NOT STARTED | stable colors; locked→neutral shards; per-instance renderer |
 | C5 Overhead triangular marker | NOT STARTED | one identity-color marker per multiplayer tank |
@@ -217,6 +217,14 @@ implementation report.
   cross-tank contamination.
 - M11: the `MatchRuntime.loadout`/`weaponSystem` compatibility projections
   were REMOVED (callers migrated to `fleetSystem.primary()`).
+- C2: `TankRulesRuntime.resolve()` composes the current match-resolver value
+  with tank-local modifiers (`StatResolver.resolveWithBase`). This is a
+  documented transition bridge so still-match-scoped difficulty/upgrade/relic
+  modifiers keep affecting single-tank behavior; C3/C6 install those
+  modifiers tank-locally and the bridge narrows to truly global stats.
+  `TankRulesRuntime.movementBlock()` is the per-tank block used in
+  per-client horde rooms; non-horde rooms keep the match movement block per
+  the snapshot revision contract.
 
 ## M11 singleton audit (classification of remaining `state.tank` uses)
 
@@ -451,6 +459,15 @@ implementation report.
   changed).
 - C1: `npm test` — 213/219 files PASS, 1632/1639 tests PASS (6 pre-existing
   baseline failures remain; see below).
+- C2 focused: `tests/fleet/c2WeaponContext.test.ts` — 4/4 PASS.
+- C2 broader: `tests/fleet`, `tests/weapons`, `tests/combat05`,
+  `tests/movement`, `tests/netcode`, `tests/progression08`, `tests/pickups`,
+  `tests/relics`, `tests/horde` — 88 files, 611 tests PASS.
+- C2: `npx tsc --noEmit` — PASS; `npm run build` — PASS (no generated file
+  changed).
+- C2: `npm test` — 214/220 files PASS, 1636/1643 tests PASS (same 6
+  pre-existing baseline failure files plus the known intermittent
+  `chargeScaling` flake, verified pre-existing at C1).
 
 ### C1 pre-existing failure status (reproduced at C0 in an isolated worktree)
 
@@ -483,10 +500,11 @@ this run.
 ## Next exact task
 
 C2 — True per-tank resolvers and explicit `WeaponFireContext`: every weapon
-path uses the active TankEntityState and TankRulesRuntime, with correct
-muzzle/ray/shell/flash/cooldown/charge/recoil/action-sequence/ownership and
-self-splash per firing tank; fix wall-crash target TankId and the tower
-projectile keep/lifetime regression.
+C3 — Migrate progression authority from players to tanks: XP, level, queue,
+active transaction, upgrade summary, completed build, relic inventory, and
+Reward Guard live on `TankEntityState`; `sourceTankId` determines progression
+ownership; Split occupants share one tank build with paired Driver/Gunner
+offers; player state keeps statistics only.
 
 ## Authoritative files
 

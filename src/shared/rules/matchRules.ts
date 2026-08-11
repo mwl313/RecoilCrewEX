@@ -113,6 +113,10 @@ export class MatchRules {
 
   private readonly baseConfig: GameConfig;
   private readonly baseMatchConfig: MatchConfig;
+  /** Flat base block shared by the match resolver and every tank resolver. */
+  private readonly baseFlat: StatBlock;
+  /** Difficulty modifiers re-applied to every tank resolver (C2). */
+  private readonly difficultyModifiers: readonly StatModifier[];
   private configCache: GameConfig | null = null;
   private matchConfigCache: MatchConfig | null = null;
   private rulesRev = 1;
@@ -151,6 +155,7 @@ export class MatchRules {
     this.timeScale = options.timeScale;
     this.baseConfig = options.baseConfig;
     this.baseMatchConfig = options.baseMatchConfig;
+    this.difficultyModifiers = Object.freeze([...options.difficultyModifiers]);
     this.objective = deepFreeze(options.bundle.objective);
     this.scoring = deepFreeze(options.bundle.scoring);
     this.results = deepFreeze(options.bundle.results);
@@ -196,6 +201,7 @@ export class MatchRules {
       'tank.airDashCharges': 0,
     };
     const flat: StatBlock = { ...blocks.match, ...blocks.tank, ...blocks.weapon, ...blocks.enemy };
+    this.baseFlat = Object.freeze({ ...flat });
     this.resolver = new StatResolver(flat);
     this.resolver.onChange = (stat) => {
       this.rulesRev++;
@@ -359,6 +365,18 @@ export class MatchRules {
 
   clearModifiers(): void {
     this.resolver.clearModifiers();
+  }
+
+  /**
+   * C2: independent per-tank resolver seeded from the same base block and
+   * difficulty modifiers as the match resolver. Tank-local modifiers are
+   * installed on the returned resolver; it never shares state with the
+   * match resolver or with another tank.
+   */
+  createTankResolver(): StatResolver {
+    const resolver = new StatResolver(this.baseFlat);
+    for (const modifier of this.difficultyModifiers) resolver.addModifier(modifier);
+    return resolver;
   }
 
   /** Expire timed modifiers; advances revisions for any stat that changed. */

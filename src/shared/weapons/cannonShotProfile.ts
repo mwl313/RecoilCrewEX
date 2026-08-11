@@ -1,5 +1,11 @@
 import type { SystemContext } from '../sim/systems/systemContext';
 import type { WeaponDefinition } from '../content/schemas/weapon';
+import type { StatResolver } from '../stats/statResolver';
+
+/** Resolver surface needed for the cannon profile. */
+export interface CannonProfileResolver {
+  resolve(stat: string): number;
+}
 
 /**
  * Combat 05 M6: pure cannon charge profile resolver.
@@ -30,10 +36,28 @@ export function resolveCannonShotProfile(
   weapon: WeaponDefinition,
   chargeRatio: number,
 ): CannonShotProfile {
+  return resolveCannonShotProfileFor(
+    ctx.rules.resolver,
+    weapon,
+    chargeRatio,
+    ctx.rules.matchConfig.recoilImpulse,
+  );
+}
+
+/**
+ * C2: profile resolved through an explicit StatResolver (the firing tank's
+ * resolver in fleet weapon paths).
+ */
+export function resolveCannonShotProfileFor(
+  resolver: CannonProfileResolver,
+  weapon: WeaponDefinition,
+  chargeRatio: number,
+  recoilImpulseFallback = 10.5,
+): CannonShotProfile {
   const q = Math.max(0, Math.min(1, chargeRatio || 0));
   const resolve = (id: string, fallback: number): number => {
     try {
-      return ctx.rules.resolver.resolve(id);
+      return resolver.resolve(id);
     } catch {
       // Stats absent from the resolved flat block (e.g. proof weapons
       // without a full cannon statBlock) fall back to per-weapon content.
@@ -46,7 +70,7 @@ export function resolveCannonShotProfile(
   const charge = weapon.charge;
   const damage = lerp(resolve('weapon.cannonDamage', 12), resolve('weapon.cannonDamage', 12) * resolve('weapon.chargeFullDamageMultiplier', charge?.fullDamageMultiplier ?? 1));
   const splashRadius = lerp(resolve('weapon.cannonRadius', 3.4), resolve('weapon.cannonRadius', 3.4) * resolve('weapon.chargeFullSplashRadiusMultiplier', charge?.fullSplashRadiusMultiplier ?? 1));
-  const recoilImpulse = lerp(resolve('weapon.cannonRecoilImpulse', ctx.rules.matchConfig.recoilImpulse), resolve('weapon.cannonRecoilImpulse', ctx.rules.matchConfig.recoilImpulse) * resolve('weapon.chargeFullRecoilMultiplier', charge?.fullRecoilMultiplier ?? 1));
+  const recoilImpulse = lerp(resolve('weapon.cannonRecoilImpulse', recoilImpulseFallback), resolve('weapon.cannonRecoilImpulse', recoilImpulseFallback) * resolve('weapon.chargeFullRecoilMultiplier', charge?.fullRecoilMultiplier ?? 1));
   const knockbackMax = lerp(resolve('weapon.splashKnockbackMax', 8), resolve('weapon.splashKnockbackMax', 8) * resolve('weapon.chargeFullKnockbackMaxMultiplier', charge?.fullKnockbackMaxMultiplier ?? 1));
   const knockbackMin = lerp(resolve('weapon.splashKnockbackMin', 1.5), resolve('weapon.splashKnockbackMin', 1.5) * resolve('weapon.chargeFullKnockbackMinMultiplier', charge?.fullKnockbackMinMultiplier ?? 1));
   const knockbackVertical = lerp(resolve('weapon.splashKnockbackVertical', 2.5), resolve('weapon.splashKnockbackVertical', 2.5) * resolve('weapon.chargeFullKnockbackVerticalMultiplier', charge?.fullKnockbackVerticalMultiplier ?? 1));
