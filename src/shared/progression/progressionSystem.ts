@@ -24,8 +24,14 @@ import { isWaveLeader, normalizedEnemyClass } from '../enemies/enemyClassificati
 import type { StageEvent } from '../stage/stageTypes';
 import { applyMaxIntegrityRewardRepair } from './maxIntegrityRewardRepair';
 import { repairForMaxIntegrityGain } from './maxIntegrityRewardRepair';
+import {
+  createTankRelicRuntime,
+  TankCapabilityState,
+  type TankRelicRuntime,
+} from './tankRelicRuntime';
 import { pushEvent } from '../sim/systems/systemContext';
 import type { TankId } from '../fleet/ownership';
+import type { PlayerId } from '../fleet/ownership';
 
 export interface ProgressionDebugState {
   flow: string;
@@ -84,6 +90,8 @@ export class ProgressionSystem {
   private readonly tankInventories = new Map<TankId, RelicInventory>();
   /** C6: one relic projector per tank (projects into the tank resolver). */
   private readonly tankProjectors = new Map<TankId, RelicStatProjector>();
+  /** F2: per-tank relic runtimes (capabilities/once state). */
+  private readonly tankRelicRuntimes = new Map<TankId, TankRelicRuntime>();
   private readonly projector: RelicStatProjector;
   private readonly selection: UpgradeSelectionController;
   private readonly chestPolicy: RelicChestSpawnPolicyDefinition | null;
@@ -95,7 +103,8 @@ export class ProgressionSystem {
   private terminalTelemetryCaptured = false;
   private readonly clearedWaveTriggerIds = new Set<number>();
   private readonly leaderChestRewardedWaveIds = new Set<number>();
-  private lastSafeHavenWaveId: number | null = null;
+  /** F2: per-tank Safe Haven wave tracking (never shared). */
+  private readonly lastSafeHavenWaveIdByTank = new Map<TankId, number | null>();
   private lastRoadkill: { speed: number; maxSpeed: number; ratio: number; damage: number } = { speed: 0, maxSpeed: 0, ratio: 0, damage: 0 };
   private debugUpgradeSequence = 0;
 
@@ -121,6 +130,14 @@ export class ProgressionSystem {
     this.inventory = new RelicInventory(s, (capabilityId, sourceId) =>
       ctx.capabilities.grant(capabilityId, sourceId),
     );
+    // F2: per-tank inventories grant into the owning tank's capabilities.
+    const modeCapabilities = rules.mode?.defaultCapabilities ?? [];
+    for (const entity of s.fleet.tanks) {
+      this.tankRelicRuntimes.set(
+        entity.id,
+        createTankRelicRuntime(entity.id, modeCapabilities),
+      );
+    }
     this.chestPolicy = rules.relicChestSpawnPolicy;
     this.worldChestSpawningEnabled =
       ctx.world.metadata !== null &&
@@ -171,12 +188,26 @@ export class ProgressionSystem {
       const entity = this.ctx.state.fleet.tanks.find((t) => t.id === tankId);
       inventory = new RelicInventory(
         this.ctx.state,
-        (capabilityId, sourceId) => this.ctx.capabilities.grant(capabilityId, sourceId),
+        (capabilityId, sourceId) =>
+          this.capabilitiesFor(tankId).grant(capabilityId, sourceId),
         entity ? { relics: entity.relics } : undefined,
       );
       this.tankInventories.set(tankId, inventory);
     }
     return inventory;
+  }
+
+  /** F2: per-tank capability state (seeded with match defaults). */
+  capabilitiesFor(tankId: TankId): TankCapabilityState {
+    let runtime = this.tankRelicRuntimes.get(tankId);
+    if (!runtime) {
+      runtime = createTankRelicRuntime(
+        tankId,
+        this.ctx.rules.mode?.defaultCapabilities ?? [],
+      );
+      this.tankRelicRuntimes.set(tankId, runtime);
+    }
+    return runtime.capabilities;
   }
 
   private modePolicy() {
@@ -964,7 +995,10 @@ export class ProgressionSystem {
       ? ++entity.relics.acquisitionSequence
       : ++s.teamProgression.relicAcquisitionSequence;
     const stackBefore = tankInventory.getStack(relic.id);
-    const maxIntegrityBefore = this.ctx.rules.resolver.resolve('tank.maxIntegrity');
+    const tankRules = this.tankRulesFor(tankId);
+    const maxIntegrityBefore =
+      tankRules?.resolve('tank.maxIntegrity') ??
+      this.ctx.rules.resolver.resolve('tank.maxIntegrity');
     const acquire = tankInventory.add(relic);
     const roll: RelicRollResult = {
       acquisitionSequence,
@@ -986,10 +1020,29 @@ export class ProgressionSystem {
     this.telemetry.relicsAcquired++;
     this.telemetry.rarityDistribution[relic.rarity] = (this.telemetry.rarityDistribution[relic.rarity] ?? 0) + 1;
     this.telemetry.relicDistribution[relic.id] = (this.telemetry.relicDistribution[relic.id] ?? 0) + 1;
-    this.projector.reproject(s.teamProgression);
+    // F2: acquisition projects into the claimant tank resolver only.
+    if (entity) {
+      this.relicProjectorFor(tankId).reproject({ relicStacks: entity.relics.stacks });
+    } else {
+      this.projector.reproject(s.teamProgression);
+    }
     if (acquire.stackCount > stackBefore) {
-      const maxIntegrityAfter = this.ctx.rules.resolver.resolve('tank.maxIntegrity');
-      applyMaxIntegrityRewardRepair(this.ctx, maxIntegrityBefore, maxIntegrityAfter);
+      const maxIntegrityAfter =
+        tankRules?.resolve('tank.maxIntegrity') ??
+        this.ctx.rules.resolver.resolve('tank.maxIntegrity');
+      if (entity) {
+        const repair = repairForMaxIntegrityGain(entity.body, maxIntegrityBefore, maxIntegrityAfter);
+        if (repair.repaired > 0) {
+          pushEvent(this.ctx, 'tankIntegrityGain', entity.body.x, entity.body.y + 2.25, entity.body.z, {
+            value: repair.repaired,
+            kind: 'maxIntegrityReward',
+            deferUntilPlaying: this.ctx.state.matchFlow !== 'playing',
+            tankId: entity.id,
+          });
+        }
+      } else {
+        applyMaxIntegrityRewardRepair(this.ctx, maxIntegrityBefore, maxIntegrityAfter);
+      }
     }
     if (acquire.capabilityGranted) {
       this.ctx.eventBus.emit('progressionEvent', { type: 'progressionCapabilityChanged', capabilityId: relic.capabilityId });
@@ -1195,7 +1248,9 @@ export class ProgressionSystem {
       enemyId: payload.enemy.id,
       source: payload.source,
       weaponId: payload.weaponId,
-      ...(progressionTankId !== null ? { tankId: progressionTankId } : {}),
+      sourceTankId: progressionTankId,
+      sourcePlayerId: ownerPlayerId,
+      targetTankId: null,
     });
     this.registry.removeEnemy(payload.enemy.id);
   }
@@ -1254,7 +1309,14 @@ export class ProgressionSystem {
     }
   }
 
-  private onDamageApplied(payload: { targetId: number | string; targetKind: string; amount: number; source: DamageSource; weaponId?: string }): void {
+  private onDamageApplied(payload: {
+    targetId: number | string;
+    targetKind: string;
+    amount: number;
+    source: DamageSource;
+    weaponId?: string;
+    attribution?: import('../fleet/attribution').CombatAttribution;
+  }): void {
     if (!this.isEnabled) return;
     this.dispatchTrigger({
       type: 'damageApplied',
@@ -1263,6 +1325,9 @@ export class ProgressionSystem {
       amount: payload.amount,
       source: payload.source,
       weaponId: payload.weaponId,
+      sourceTankId: payload.attribution?.sourceTankId ?? null,
+      sourcePlayerId: payload.attribution?.sourcePlayerId ?? null,
+      targetTankId: null,
     });
   }
 
@@ -1280,24 +1345,82 @@ export class ProgressionSystem {
   private dispatchWaveCleared(waveId: number): void {
     if (this.clearedWaveTriggerIds.has(waveId)) return;
     this.clearedWaveTriggerIds.add(waveId);
-    if (this.inventory.has('relic.safe_haven')) this.lastSafeHavenWaveId = waveId;
-    this.dispatchTrigger({ type: 'waveCleared', waveId });
+    this.dispatchTrigger({ type: 'waveCleared', waveId, sourceTankId: null, sourcePlayerId: null, targetTankId: null });
   }
 
   // ---------------------------------------------------------- triggers
   private dispatchTrigger(event: RelicTriggerEvent): void {
     if (!this.isEnabled) return;
     const s = this.ctx.state;
+    // F2: route by explicit scope — never iterate every tank for a
+    // source-owned or target-owned event.
+    if (event.type !== 'waveCleared') {
+      const ownerTankId =
+        event.type === 'wipeout' ? event.targetTankId : event.sourceTankId;
+      if (ownerTankId !== null) {
+        const entity = s.fleet.tanks.find((t) => t.id === ownerTankId);
+        if (entity) {
+          const stacks =
+            Object.keys(entity.relics.stacks).length > 0
+              ? entity.relics.stacks
+              : s.fleet.tanks.length === 1
+                ? s.teamProgression.relicStacks // F2 legacy single-tank adapter
+                : entity.relics.stacks;
+          this.dispatchRelicStacks(event, stacks, entity.id);
+          return;
+        }
+      }
+      if (s.fleet.tanks.length === 1) {
+        // F2 legacy adapter: classic single-player events without explicit
+        // identity resolve to the sole tank with explicit tank context.
+        const primary = s.fleet.tanks[0];
+        const stacks =
+          Object.keys(primary.relics.stacks).length > 0
+            ? primary.relics.stacks
+            : s.teamProgression.relicStacks;
+        this.dispatchRelicStacks(
+          {
+            ...event,
+            sourceTankId: primary.id,
+            targetTankId: primary.id,
+            sourcePlayerId: event.sourcePlayerId ?? null,
+          },
+          stacks,
+          primary.id,
+        );
+        return;
+      }
+      this.dispatchRelicStacks(event, s.teamProgression.relicStacks, undefined);
+      return;
+    }
+    // Intentional fleet-wide events (wave/stage clear): each tank executes
+    // its own inventory exactly once.
     let dispatchedAny = false;
-    // C6: dispatch per tank with explicit tank context; Tank A never
-    // receives Tank B's relic triggers.
     for (const entity of s.fleet.tanks) {
       if (Object.keys(entity.relics.stacks).length === 0) continue;
       dispatchedAny = true;
-      this.dispatchRelicStacks(event, entity.relics.stacks, entity.id);
+      if (entity.relics.stacks['relic.safe_haven'] > 0) {
+        this.lastSafeHavenWaveIdByTank.set(entity.id, event.type === 'waveCleared' ? event.waveId : null);
+      }
+      this.dispatchRelicStacks(
+        { ...event, sourceTankId: entity.id, targetTankId: entity.id },
+        entity.relics.stacks,
+        entity.id,
+      );
     }
     if (!dispatchedAny) {
-      // Legacy team-mirror path for classic single-player tests/debug.
+      if (s.fleet.tanks.length === 1) {
+        const primary = s.fleet.tanks[0];
+        if (s.teamProgression.relicStacks['relic.safe_haven'] > 0) {
+          this.lastSafeHavenWaveIdByTank.set(primary.id, event.type === 'waveCleared' ? event.waveId : null);
+        }
+        this.dispatchRelicStacks(
+          { ...event, sourceTankId: primary.id, targetTankId: primary.id },
+          s.teamProgression.relicStacks,
+          primary.id,
+        );
+        return;
+      }
       this.dispatchRelicStacks(event, s.teamProgression.relicStacks, undefined);
     }
   }
@@ -1317,9 +1440,8 @@ export class ProgressionSystem {
         if (!template) continue;
         const handler = this.registry.resolve(template.effectType);
         if (!handler) continue;
-        const tankEvent = tankId !== undefined ? { ...event, tankId } : event;
         handler.handle(
-          tankEvent,
+          event,
           this.ctx,
           relic,
           stackCount,
@@ -1332,7 +1454,10 @@ export class ProgressionSystem {
 
   notifyCannonFired(tankId?: number): void {
     if (!this.isEnabled) return;
-    this.dispatchTrigger(tankId !== undefined ? { type: 'cannonFired', tankId } : { type: 'cannonFired' });
+    this.dispatchTrigger({
+      type: 'cannonFired',
+      ...this.eventIdentity(tankId ?? null),
+    });
   }
 
   notifyDash(): void {
@@ -1341,29 +1466,49 @@ export class ProgressionSystem {
 
   notifyDashHit(enemyId: number, tankId?: number): void {
     if (!this.isEnabled) return;
-    this.dispatchTrigger(tankId !== undefined ? { type: 'dashHit', enemyId, tankId } : { type: 'dashHit', enemyId });
+    this.dispatchTrigger({
+      type: 'dashHit',
+      enemyId,
+      ...this.eventIdentity(tankId ?? null, 'driver'),
+    });
   }
 
   notifyLanded(
-    event: Omit<Extract<RelicTriggerEvent, { type: 'landed' }>, 'type'>,
+    event: Omit<
+      Extract<RelicTriggerEvent, { type: 'landed' }>,
+      'type' | 'sourceTankId' | 'sourcePlayerId' | 'targetTankId'
+    >,
     tankId?: number,
   ): boolean {
     if (!this.isEnabled) return false;
     const eventStart = this.ctx.events.length;
-    this.dispatchTrigger(tankId !== undefined ? { type: 'landed', ...event, tankId } : { type: 'landed', ...event });
+    this.dispatchTrigger({
+      type: 'landed',
+      ...event,
+      ...this.eventIdentity(tankId ?? null),
+    });
     return this.ctx.events.slice(eventStart).some((candidate) => candidate.type === 'groundPoundImpact');
   }
 
   notifyAirborneTick(dt: number, grounded: boolean, tankId?: number): void {
     if (!this.isEnabled) return;
     if (!grounded) {
-      this.dispatchTrigger(tankId !== undefined ? { type: 'airborneTick', dt, tankId } : { type: 'airborneTick', dt });
+      this.dispatchTrigger({
+        type: 'airborneTick',
+        dt,
+        ...this.eventIdentity(tankId ?? null),
+      });
     }
   }
 
   notifyWipeout(tankId?: number): void {
     if (!this.isEnabled) return;
-    this.dispatchTrigger(tankId !== undefined ? { type: 'wipeout', tankId } : { type: 'wipeout' });
+    this.dispatchTrigger({
+      type: 'wipeout',
+      sourceTankId: null,
+      sourcePlayerId: null,
+      targetTankId: tankId ?? null,
+    });
   }
 
   notifyWaveCleared(waveId: number): void {
@@ -1373,7 +1518,29 @@ export class ProgressionSystem {
 
   notifyCannonHit(enemyId: number, tankId?: number): void {
     if (!this.isEnabled) return;
-    this.dispatchTrigger(tankId !== undefined ? { type: 'cannonHit', enemyId, tankId } : { type: 'cannonHit', enemyId });
+    this.dispatchTrigger({
+      type: 'cannonHit',
+      enemyId,
+      ...this.eventIdentity(tankId ?? null),
+    });
+  }
+
+  /** F2: explicit source identity for trigger events. */
+  private eventIdentity(
+    tankId: TankId | null,
+    station: 'gunner' | 'driver' = 'gunner',
+  ): { sourceTankId: TankId | null; sourcePlayerId: PlayerId | null; targetTankId: null } {
+    const ownership = tankId !== null ? this.ctx.ownershipFor(tankId) : null;
+    return {
+      sourceTankId: tankId,
+      sourcePlayerId:
+        tankId !== null
+          ? station === 'gunner'
+            ? ownership!.gunnerPlayerId
+            : ownership!.driverPlayerId
+          : null,
+      targetTankId: null,
+    };
   }
 
   // ------------------------------------------------------------ damage
@@ -1636,14 +1803,14 @@ export class ProgressionSystem {
       relicStacks: { ...s.teamProgression.relicStacks },
       damageModifiers: this.projector.reproject(s.teamProgression),
       roadkill: {
-        capability: this.ctx.capabilities.has('tank.roadkillContact'),
+        capability: this.capabilitiesFor(0).has('tank.roadkillContact'),
         speed: Math.hypot(t.vx, t.vz),
         maxSpeed,
         ratio: Math.hypot(t.vx, t.vz) / Math.max(0.001, maxSpeed),
         threshold: roadkill?.minimumSpeedRatio ?? 1,
         lastDamage: this.lastRoadkill.damage,
       },
-      capabilitySources: this.ctx.capabilities.debugSources(),
+      capabilitySources: this.capabilitiesFor(0).debugSources(),
       movement: {
         grounded: t.grounded,
         extraJumpsRemaining: t.airJumpsRemaining ?? 0,
@@ -1652,10 +1819,8 @@ export class ProgressionSystem {
         phaseDashInvulnerable: this.inventory.has('relic.phase_dash') && t.dashState !== undefined && t.dashState !== 'inactive',
       },
       triggers: {
-        phoenixConsumed:
-          this.registry.wasConsumed('relic.phoenix_core:0') ||
-          this.registry.wasConsumed('relic.phoenix_core'),
-        safeHavenLastWaveId: this.lastSafeHavenWaveId,
+        phoenixConsumed: this.registry.wasConsumed('relic.phoenix_core', 0),
+        safeHavenLastWaveId: this.lastSafeHavenWaveIdByTank.get(0) ?? null,
         activeEnemyDebuffs: this.registry.size(),
         aerialMasterEligible: this.inventory.has('relic.aerial_master') && !t.grounded,
       },

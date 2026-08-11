@@ -7,13 +7,17 @@ import { calculateGroundPound, resolveGroundPoundTuning } from './groundPound';
 import { pushEvent } from '../sim/systems/systemContext';
 import type { TankState, TurretState } from '../types';
 import { repairForMaxIntegrityGain } from './maxIntegrityRewardRepair';
+import type { PlayerId, TankId } from '../fleet/ownership';
+import type { CombatAttribution } from '../fleet/attribution';
 
-/** C6: explicit tank context for every relic trigger. */
-export interface RelicTriggerTankContext {
-  tankId?: number;
+/** F2: explicit source/target identity for every relic trigger. */
+export interface RelicEventIdentity {
+  sourceTankId: TankId | null;
+  sourcePlayerId: PlayerId | null;
+  targetTankId: TankId | null;
 }
 
-export type RelicTriggerEvent = RelicTriggerTankContext &
+export type RelicTriggerEvent = RelicEventIdentity &
   (
     | { type: 'cannonFired' }
     | { type: 'damageApplied'; targetId: number | string; targetKind: string; amount: number; source: string; weaponId?: string }
@@ -44,8 +48,13 @@ export interface RelicEffectHandler {
  */
 export class RelicEffectRegistry {
   private readonly byType = new Map<string, RelicEffectHandler>();
-  private readonly enemyDebuffs = new Map<number, { speedUntil: number; speedPercent: number; vulnUntil: number; vulnPercent: number }>();
-  private readonly usedOnce = new Set<string>();
+  /** F2: enemy debuff contributions keyed by (enemyId, sourceKey). */
+  private readonly enemyDebuffs = new Map<
+    number,
+    Map<string, { sourceTankId: TankId | null; speedPercent: number; vulnPercent: number; until: number }>
+  >();
+  /** F2: once-only tokens are per tank (never shared). */
+  private readonly usedOnce = new Map<TankId, Set<string>>();
 
   register(handler: RelicEffectHandler): void {
     this.byType.set(handler.trigger, handler);
@@ -55,33 +64,73 @@ export class RelicEffectRegistry {
     return this.byType.get(effectType);
   }
 
-  /** Armor-shred / covering-fire debuff lookup for damage/speed hooks. */
+  /** F2: aggregated debuff lookup (world-visible additive contributions). */
   debuffFor(enemyId: number, now: number) {
-    const d = this.enemyDebuffs.get(enemyId);
-    if (!d) return { speedPercent: 0, vulnPercent: 0 };
+    const contributions = this.enemyDebuffs.get(enemyId);
+    if (!contributions) return { speedPercent: 0, vulnPercent: 0 };
+    let speedPercent = 0;
+    let vulnPercent = 0;
+    for (const d of contributions.values()) {
+      if (now >= d.until) continue;
+      speedPercent += d.speedPercent;
+      vulnPercent += d.vulnPercent;
+    }
     return {
-      speedPercent: now < d.speedUntil ? d.speedPercent : 0,
-      vulnPercent: now < d.vulnUntil ? d.vulnPercent : 0,
+      speedPercent,
+      vulnPercent,
     };
   }
 
-  markSpeedDebuff(enemyId: number, percent: number, durationSeconds: number, now: number): void {
-    const d = this.enemyDebuffs.get(enemyId) ?? { speedUntil: 0, speedPercent: 0, vulnUntil: 0, vulnPercent: 0 };
-    d.speedUntil = now + durationSeconds;
-    d.speedPercent = percent;
-    this.enemyDebuffs.set(enemyId, d);
+  /** F2: source-tagged speed debuff (two tanks never overwrite each other). */
+  markSpeedDebuff(
+    enemyId: number,
+    sourceTankId: TankId | null,
+    effectKey: string,
+    percent: number,
+    durationSeconds: number,
+    now: number,
+  ): void {
+    this.setContribution(enemyId, sourceTankId, effectKey, {
+      speedPercent: percent,
+      vulnPercent: 0,
+      until: now + durationSeconds,
+    });
   }
 
-  markVulnerability(enemyId: number, percent: number, durationSeconds: number, now: number): void {
-    const d = this.enemyDebuffs.get(enemyId) ?? { speedUntil: 0, speedPercent: 0, vulnUntil: 0, vulnPercent: 0 };
-    d.vulnUntil = now + durationSeconds;
-    d.vulnPercent = percent;
-    this.enemyDebuffs.set(enemyId, d);
+  /** F2: source-tagged vulnerability debuff (world-visible aggregation). */
+  markVulnerability(
+    enemyId: number,
+    sourceTankId: TankId | null,
+    effectKey: string,
+    percent: number,
+    durationSeconds: number,
+    now: number,
+  ): void {
+    this.setContribution(enemyId, sourceTankId, effectKey, {
+      speedPercent: 0,
+      vulnPercent: percent,
+      until: now + durationSeconds,
+    });
+  }
+
+  private setContribution(
+    enemyId: number,
+    sourceTankId: TankId | null,
+    effectKey: string,
+    contribution: { speedPercent: number; vulnPercent: number; until: number },
+  ): void {
+    const key = `${sourceTankId ?? 'unknown'}:${effectKey}`;
+    const contributions = this.enemyDebuffs.get(enemyId) ?? new Map();
+    contributions.set(key, { sourceTankId, ...contribution });
+    this.enemyDebuffs.set(enemyId, contributions);
   }
 
   prune(now: number): void {
-    for (const [id, d] of [...this.enemyDebuffs]) {
-      if (now > d.speedUntil && now > d.vulnUntil) this.enemyDebuffs.delete(id);
+    for (const [id, contributions] of [...this.enemyDebuffs]) {
+      for (const [key, d] of [...contributions]) {
+        if (now >= d.until) contributions.delete(key);
+      }
+      if (contributions.size === 0) this.enemyDebuffs.delete(id);
     }
   }
 
@@ -95,17 +144,30 @@ export class RelicEffectRegistry {
   }
 
   size(): number {
-    return this.enemyDebuffs.size;
+    let total = 0;
+    for (const contributions of this.enemyDebuffs.values()) total += contributions.size;
+    return total;
   }
 
-  consumeOnce(key: string): boolean {
-    if (this.usedOnce.has(key)) return false;
-    this.usedOnce.add(key);
+  /** F2: per-tank once tokens. */
+  consumeOnce(key: string, tankId?: TankId): boolean {
+    const owner = tankId ?? 0;
+    let tokens = this.usedOnce.get(owner);
+    if (!tokens) {
+      tokens = new Set();
+      this.usedOnce.set(owner, tokens);
+    }
+    if (tokens.has(key)) return false;
+    tokens.add(key);
     return true;
   }
 
-  wasConsumed(key: string): boolean {
-    return this.usedOnce.has(key);
+  wasConsumed(key: string, tankId?: TankId): boolean {
+    return this.usedOnce.get(tankId ?? 0)?.has(key) ?? false;
+  }
+
+  clearTankOnce(tankId: TankId): void {
+    this.usedOnce.delete(tankId);
   }
 }
 
@@ -114,16 +176,30 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
   const num = (params: Record<string, unknown>, key: string): number =>
     typeof params[key] === 'number' ? (params[key] as number) : 0;
 
-  /** C6: resolve the event's target tank; null falls back to Tank A. */
+  /** F2: resolve the event's owning tank by scope; null falls back to Tank A. */
   const resolveTank = (
     event: RelicTriggerEvent,
     ctx: SystemContext,
+    scope: 'source' | 'target' = 'target',
   ): { body: TankState; turret: TurretState; entity: import('../fleet/state').TankEntityState | null } | null => {
-    if (event.tankId === undefined || event.tankId === null) return null;
-    const entity = ctx.state.fleet.tanks.find((t) => t.id === event.tankId);
+    const tankId = scope === 'source' ? event.sourceTankId : event.targetTankId;
+    if (tankId === null) return null;
+    const entity = ctx.state.fleet.tanks.find((t) => t.id === tankId);
     if (!entity) return null;
     return { body: entity.body, turret: entity.turret, entity };
   };
+
+  /** F2: indirect relic damage attribution from the source identity. */
+  const relicAttribution = (
+    event: RelicTriggerEvent,
+    relic: RelicDefinition,
+  ): CombatAttribution => ({
+    sourcePlayerId: event.sourcePlayerId,
+    sourceTankId: event.sourceTankId,
+    sourceStation: null,
+    sourceKind: 'relic',
+    sourceRelicId: relic.id,
+  });
 
   /** C6: tank-scoped integrity gain with the same event seam. */
   const gainIntegrity = (
@@ -161,8 +237,8 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
       if (event.type !== 'cannonFired') return;
       const percent = num(params, 'percentPerStack') * stacks;
       const duration = num(params, 'durationSeconds');
-      const sink = event.tankId !== undefined
-        ? ctx.fleetSystem?.getTank(event.tankId)?.rules ?? ctx.rules
+      const sink = event.sourceTankId !== null
+        ? ctx.fleetSystem?.getTank(event.sourceTankId)?.rules ?? ctx.rules
         : ctx.rules;
       sink.addModifier(
         statModifier(`relic.${relic.id}.mgBuff`, 'weapon.mgDamage', 'multiply', 1 + percent / 100, {
@@ -184,6 +260,8 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
       if (typeof event.targetId !== 'number') return;
       registry.markSpeedDebuff(
         event.targetId,
+        event.sourceTankId,
+        relic.id,
         num(params, 'percentPerStack') * stacks,
         num(params, 'durationSeconds'),
         ctx.state.time,
@@ -199,6 +277,8 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
       if (typeof event.targetId !== 'number') return;
       registry.markVulnerability(
         event.targetId,
+        event.sourceTankId,
+        relic.id,
         num(params, 'percentPerStack') * stacks,
         num(params, 'durationSeconds'),
         ctx.state.time,
@@ -211,7 +291,7 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
     trigger: 'cannonKillHeal',
     handle(event, ctx, relic, stacks, params, telemetry) {
       if (event.type !== 'enemyKilled' || event.source !== 'cannon') return;
-      gainIntegrity(ctx, resolveTank(event, ctx), num(params, 'amountPerStack') * stacks, 'cannonKillRepair');
+      gainIntegrity(ctx, resolveTank(event, ctx, 'source'), num(params, 'amountPerStack') * stacks, 'cannonKillRepair');
       count(telemetry, relic.id);
     },
   });
@@ -228,7 +308,7 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
       for (const e of nearby) {
         if (!e.alive || e.id === event.enemyId) continue;
         if (Math.hypot(e.x - enemy.x, e.z - enemy.z) <= radius + ctx.enemies.radiusFor(e)) {
-          ctx.damage.applyEnemy(e, damage, 'relic');
+          ctx.damage.applyEnemy(e, damage, 'relic', undefined, relicAttribution(event, relic));
         }
       }
       count(telemetry, relic.id);
@@ -242,7 +322,7 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
       // splash damages several enemies. This prevents multiplicative
       // cooldown refunds from one area hit.
       if (event.type !== 'cannonHit') return;
-      const turret = resolveTank(event, ctx)?.turret ?? ctx.state.turret;
+      const turret = resolveTank(event, ctx, 'source')?.turret ?? ctx.state.turret;
       turret.cannonCooldown = Math.max(
         0,
         turret.cannonCooldown * (1 - (num(params, 'percentPerStack') * stacks) / 100),
@@ -255,7 +335,7 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
     trigger: 'dashHitCooldownReduction',
     handle(event, ctx, relic, stacks, params, telemetry) {
       if (event.type !== 'dashHit') return;
-      const body = resolveTank(event, ctx)?.body ?? ctx.state.tank;
+      const body = resolveTank(event, ctx, 'source')?.body ?? ctx.state.tank;
       body.dashCooldown = Math.max(
         0,
         body.dashCooldown * (1 - (num(params, 'percentPerStack') * stacks) / 100),
@@ -269,7 +349,7 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
     handle(event, ctx, relic, stacks, params, telemetry) {
       if (event.type !== 'airborneTick' || event.dt <= 0) return;
       const extra = (num(params, 'recoveryMultiplierPerStack') - 1) * stacks;
-      const body = resolveTank(event, ctx)?.body ?? ctx.state.tank;
+      const body = resolveTank(event, ctx, 'source')?.body ?? ctx.state.tank;
       body.dashCooldown = Math.max(0, body.dashCooldown - event.dt * extra);
       count(telemetry, relic.id);
     },
@@ -293,7 +373,7 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
         if (!e.alive) continue;
         const d = Math.hypot(e.x - event.x, e.z - event.z);
         if (d <= metrics.radius + ctx.enemies.radiusFor(e)) {
-          ctx.damage.applyEnemy(e, metrics.damage, 'relic');
+          ctx.damage.applyEnemy(e, metrics.damage, 'relic', undefined, relicAttribution(event, relic));
           const def = ctx.enemies.defFor(e);
           ctx.enemyImpulses.apply(
             e,
@@ -321,7 +401,7 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
     trigger: 'waveClearHeal',
     handle(event, ctx, relic, stacks, params, telemetry) {
       if (event.type !== 'waveCleared') return;
-      gainIntegrity(ctx, resolveTank(event, ctx), num(params, 'amountPerStack') * stacks, 'waveClearRepair');
+      gainIntegrity(ctx, resolveTank(event, ctx, 'target'), num(params, 'amountPerStack') * stacks, 'waveClearRepair');
       count(telemetry, relic.id);
     },
   });
@@ -330,9 +410,9 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
     trigger: 'revive',
     handle(event, ctx, relic, _stacks, params, telemetry) {
       if (event.type !== 'wipeout') return;
-      const key = event.tankId !== undefined ? `${relic.id}:${event.tankId}` : relic.id;
-      if (!registry.consumeOnce(key)) return;
-      const target = resolveTank(event, ctx);
+      const ownerTankId = event.targetTankId ?? event.sourceTankId;
+      if (!registry.consumeOnce(relic.id, ownerTankId ?? undefined)) return;
+      const target = resolveTank(event, ctx, 'target');
       const t = target?.body ?? ctx.state.tank;
       const max = target?.entity
         ? ctx.fleetSystem?.getTank(target.entity.id)?.rules.resolve('tank.maxIntegrity')
@@ -348,7 +428,7 @@ export function createRelicEffectRegistry(): RelicEffectRegistry {
       for (const e of nearby) {
         if (!e.alive) continue;
         if (Math.hypot(e.x - t.x, e.z - t.z) <= radius + ctx.enemies.radiusFor(e)) {
-          ctx.damage.applyEnemy(e, shockwaveDamage, 'relic');
+          ctx.damage.applyEnemy(e, shockwaveDamage, 'relic', undefined, relicAttribution(event, relic));
         }
       }
       count(telemetry, relic.id);

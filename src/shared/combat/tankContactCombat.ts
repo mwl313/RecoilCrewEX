@@ -102,7 +102,11 @@ export class TankContactCombat {
       }
       // ROADKILL: only when not in the Dash window, capability present, and
       // resolved forward-speed threshold met.
-      if (roadkill && this.ctx.capabilities.has(roadkill.capability)) {
+      if (
+        roadkill &&
+        (this.ctx.progression?.capabilitiesFor(tankId)?.has(roadkill.capability) ??
+          this.ctx.capabilities.has(roadkill.capability))
+      ) {
         const speed = Math.hypot(t.vx, t.vz);
         const maxSpeed = this.ctx.rules.resolver.resolve('tank.forwardSpeed');
         if (speed >= maxSpeed * roadkill.minimumSpeedRatio) {

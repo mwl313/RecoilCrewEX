@@ -43,7 +43,7 @@ describe('relic framework hardening', () => {
     const m = makeMatch();
     m.state.teamProgression.relicStacks['relic.covering_fire'] = 21;
     for (let id = 1; id <= 2_000; id++) {
-      m.systems.progression.registry.markSpeedDebuff(id, 105, 0.5, 0);
+      m.systems.progression.registry.markSpeedDebuff(id, 0, 'covering_fire', 105, 0.5, 0);
     }
     expect(m.systems.progression.enemySpeedMultiplier({ id: 1 } as never)).toBe(0);
     expect(m.systems.progression.registry.size()).toBe(2_000);

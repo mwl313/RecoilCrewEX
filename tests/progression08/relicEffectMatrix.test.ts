@@ -84,7 +84,7 @@ describe('all 28 shipped relic effects', () => {
   it('11 ROADKILL unlocks speed contact with stack-scaled damage', () => {
     const m = makeMatch();
     own(m, 'relic.roadkill', 2);
-    m.systems.capabilities.grant('tank.roadkillContact', 'relic:relic.roadkill');
+    m.systems.progression.capabilitiesFor(0).grant('tank.roadkillContact', 'relic:relic.roadkill');
     const enemy = spawnEnemy(m, 'enemy.scrapBug', m.state.tank.x + 1.2, m.state.tank.z);
     m.systems.enemySpatial.rebuild(m.state.enemies);
     m.state.tank.vx = 18;

@@ -198,7 +198,7 @@ describe('Survivor-style pressure director V1', () => {
       leader.monster.xpAwarded = true;
       leader.monster.chestRewardResolved = true;
     }
-    match.runtime.systems.progression.registry.markSpeedDebuff(leader.id, 20, 30, match.state.time);
+    match.runtime.systems.progression.registry.markSpeedDebuff(leader.id, 0, 'test', 20, 30, match.state.time);
     const identity = leader.id;
     const hp = leader.hp;
     const maxHp = leader.maxHp;

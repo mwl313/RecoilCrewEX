@@ -156,6 +156,8 @@ export class WeaponSystem {
   private updateSecondary(dt: number, held: boolean): void {
     const tur = this.entity.turret;
     const slot = this.loadout.secondary;
+    // cannon.charge is a match-wide mode default (all tanks share it);
+    // relic-granted vehicle capabilities are per-tank.
     const charged = this.ctx.capabilities.has('cannon.charge');
     // A hold may only begin on the frame the secondary button transitions
     // false→true. A press that started during cooldown must never start a

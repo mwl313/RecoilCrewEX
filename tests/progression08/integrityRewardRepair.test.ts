@@ -65,12 +65,12 @@ describe('max-integrity reward repair', () => {
     const m = makeMatch();
     m.state.tank.integrity = 45;
     acquireRelic(m, 'relic.hearty_tank', 1_000);
-    expect(m.rules.resolver.resolve('tank.maxIntegrity')).toBe(120);
+    expect(m.fleetSystem.primary().rules.resolve('tank.maxIntegrity')).toBe(120);
     expect(m.state.tank.integrity).toBe(65);
 
     completeRelicReveal(m);
     acquireRelic(m, 'relic.hearty_tank', 3_000);
-    expect(m.rules.resolver.resolve('tank.maxIntegrity')).toBe(140);
+    expect(m.fleetSystem.primary().rules.resolve('tank.maxIntegrity')).toBe(140);
     expect(m.state.tank.integrity).toBe(85);
 
     m.systems.progression.projectionRefresh();
@@ -82,7 +82,7 @@ describe('max-integrity reward repair', () => {
     m.state.tank.integrity = 0;
     m.state.tank.deadT = 1;
     acquireRelic(m, 'relic.hearty_tank', 1_000);
-    expect(m.rules.resolver.resolve('tank.maxIntegrity')).toBe(120);
+    expect(m.fleetSystem.primary().rules.resolve('tank.maxIntegrity')).toBe(120);
     expect(m.state.tank.integrity).toBe(0);
   });
 });

@@ -22,7 +22,7 @@ describe('ROADKILL contact rule (progression08)', () => {
     const { m, e } = contactMatch();
     m.state.tank.vx = 1;
     m.state.teamProgression.relicStacks['relic.roadkill'] = 1;
-    m.systems.capabilities.grant('tank.roadkillContact', 'relic:relic.roadkill');
+    m.systems.progression.capabilitiesFor(0).grant('tank.roadkillContact', 'relic:relic.roadkill');
     m.systems.progression.projectionRefresh();
     const hp = e.hp;
     m.systems.contact.update();
@@ -32,7 +32,7 @@ describe('ROADKILL contact rule (progression08)', () => {
   it('relic + high speed = damage with distinct attribution', () => {
     const { m, e } = contactMatch();
     m.state.teamProgression.relicStacks['relic.roadkill'] = 1;
-    m.systems.capabilities.grant('tank.roadkillContact', 'relic:relic.roadkill');
+    m.systems.progression.capabilitiesFor(0).grant('tank.roadkillContact', 'relic:relic.roadkill');
     m.systems.progression.projectionRefresh();
     const hp = e.hp;
     m.systems.contact.update();
@@ -43,7 +43,7 @@ describe('ROADKILL contact rule (progression08)', () => {
   it('Dash active = Dash rule only (no double hit, no roadkill count)', () => {
     const { m, e } = contactMatch();
     m.state.teamProgression.relicStacks['relic.roadkill'] = 1;
-    m.systems.capabilities.grant('tank.roadkillContact', 'relic:relic.roadkill');
+    m.systems.progression.capabilitiesFor(0).grant('tank.roadkillContact', 'relic:relic.roadkill');
     m.state.tank.dashDamageT = 0.2;
     m.state.tank.dashState = 'burst';
     const hp = e.hp;
@@ -56,7 +56,7 @@ describe('ROADKILL contact rule (progression08)', () => {
     const { m, e } = contactMatch();
     e.y = m.state.tank.y + 5;
     m.state.teamProgression.relicStacks['relic.roadkill'] = 1;
-    m.systems.capabilities.grant('tank.roadkillContact', 'relic:relic.roadkill');
+    m.systems.progression.capabilitiesFor(0).grant('tank.roadkillContact', 'relic:relic.roadkill');
     const hp = e.hp;
 
     m.systems.contact.update();
@@ -68,7 +68,7 @@ describe('ROADKILL contact rule (progression08)', () => {
   it('additional stacks add +25% coefficient per stack', () => {
     const { m, e } = contactMatch();
     m.state.teamProgression.relicStacks['relic.roadkill'] = 3;
-    m.systems.capabilities.grant('tank.roadkillContact', 'relic:relic.roadkill');
+    m.systems.progression.capabilitiesFor(0).grant('tank.roadkillContact', 'relic:relic.roadkill');
     m.systems.progression.projectionRefresh();
     const params = m.systems.progression.roadkillParams()!;
     expect(params.coefficientPerAdditionalStack).toBe(0.25);
@@ -81,7 +81,7 @@ describe('ROADKILL contact rule (progression08)', () => {
   it('roadkill kills do not increment dashKills', () => {
     const { m, e } = contactMatch();
     m.state.teamProgression.relicStacks['relic.roadkill'] = 1;
-    m.systems.capabilities.grant('tank.roadkillContact', 'relic:relic.roadkill');
+    m.systems.progression.capabilitiesFor(0).grant('tank.roadkillContact', 'relic:relic.roadkill');
     m.systems.progression.projectionRefresh();
     e.hp = 1;
     m.systems.contact.update();
