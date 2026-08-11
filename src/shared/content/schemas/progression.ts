@@ -143,6 +143,10 @@ export const xpPickupDefinitionSchema = z
     ...commonDefinition,
     id: z.string().regex(/^xpPickup\./, 'xp pickup id must start with xpPickup.'),
     life: positiveNumber,
+    /** C4: locked-shard ownership window in simulation seconds. */
+    ownershipLockSeconds: positiveNumber.optional(),
+    /** C4: color fade from owner identity to neutral XP (seconds). */
+    ownershipColorTransitionSeconds: positiveNumber.optional(),
     magnet: z
       .object({
         baseRadius: positiveNumber,

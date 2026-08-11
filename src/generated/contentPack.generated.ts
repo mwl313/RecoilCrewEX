@@ -5,11 +5,11 @@
  * Format: plain data + a browser-safe ContentPack builder (no fs, no node crypto).
  */
 export const GENERATED_CONTENT_PACK_FORMAT = 1;
-export const CONTENT_PACK_SOURCE_HASH = '8102ece42f3b80be36912921d6d3700bcab22d1d379a2fea5df117a1ba839ef4';
+export const CONTENT_PACK_SOURCE_HASH = '28da575ae95660a06d8ec3fc93b6afae6e7fb9335bf6b6b352d1c566822c7f53';
 export const CONTENT_PACK_ID = 'demo';
 export const CONTENT_PACK_VERSION = '1.0.0';
 export const CONTENT_PACK_MODE_ID = 'mode.demoScoreAttack';
-export const CONTENT_PACK_HASH = '22b2758a6698d3ff255f5ce45d4a827007832fa216ac737e36bf0f4328b6de9c';
+export const CONTENT_PACK_HASH = 'ba233e85d75aedac321a37c7b3fe84c381d4689b804f14c896259bee3640e966';
 
 import { ContentPack, CONTENT_CATEGORIES, type CategoryRegistries } from '../shared/content/contentPack';
 import { DefinitionRegistry, type ContentDefinition } from '../shared/content/definitionRegistry';
@@ -275,7 +275,7 @@ const DEFINITIONS: Record<string, Array<{ id: string; definition: unknown }>> = 
     { id: "levelCurve.mainStagePrototype", definition: {"id":"levelCurve.mainStagePrototype","label":"Main Stage Prototype Level Curve","description":"Prototype tuning only; final curve will be set after enemy design and population density are finished.","behaviors":[],"thresholds":[20,45,75,110,150,195,245,300],"overflowRule":"repeatLastDelta","maximumLevel":99} },
   ],
   "xpPickupDefinitions": [
-    { id: "xpPickup.default", definition: {"id":"xpPickup.default","label":"Default XP Shard Pickup","behaviors":[],"life":30,"magnet":{"baseRadius":10,"minimumPullSpeed":20,"maximumPullSpeed":90,"accelerationExponent":1.5,"collectRadius":1.15}} },
+    { id: "xpPickup.default", definition: {"id":"xpPickup.default","label":"Default XP Shard Pickup","behaviors":[],"life":30,"ownershipLockSeconds":8,"ownershipColorTransitionSeconds":0.4,"magnet":{"baseRadius":10,"minimumPullSpeed":20,"maximumPullSpeed":90,"accelerationExponent":1.5,"collectRadius":1.15}} },
   ],
   "upgradeRarityTables": [
     { id: "rarity.upgrade.default", definition: {"id":"rarity.upgrade.default","label":"Default Upgrade Rarity Table","behaviors":[],"rarities":{"common":0.5,"rare":0.3,"epic":0.15,"legendary":0.05}} },

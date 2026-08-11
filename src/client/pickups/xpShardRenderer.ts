@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import type { XpShardState } from '../../shared/types';
 import { XP_PRESENTATION_COLOR } from '../../shared/presentation/combatDisplayUnits';
+import {
+  identityColorForTank,
+  NEUTRAL_XP_COLOR,
+} from '../../shared/fleet/tankIdentity';
 
 /**
  * Bounded instanced XP-shard presentation (second-pass fix).
@@ -28,6 +32,8 @@ import { XP_PRESENTATION_COLOR } from '../../shared/presentation/combatDisplayUn
 const CAPACITY = 512;
 const OVERFLOW_WARN_RATIO = 0.8;
 const POP_DURATION = 0.3;
+/** C4: content-configured color fade (xp-pickup default.json). */
+const OWNERSHIP_COLOR_TRANSITION_SECONDS = 0.4;
 
 export class XpShardRenderer {
   readonly mesh: THREE.InstancedMesh;
@@ -47,6 +53,9 @@ export class XpShardRenderer {
   private readonly liveColor = new THREE.Color(XP_PRESENTATION_COLOR);
   private readonly popColor = new THREE.Color(1, 0.92, 0.45);
   private readonly overflowColor = new THREE.Color(1, 0.45, 0.2);
+  private readonly tempColor = new THREE.Color();
+  private readonly lerpSource = new THREE.Color();
+  private readonly lerpTarget = new THREE.Color();
 
   constructor(scene: THREE.Scene) {
     const geometry = new THREE.OctahedronGeometry(0.2, 0);
@@ -103,7 +112,8 @@ export class XpShardRenderer {
       this.dummy.rotation.set(time * 1.4 + shard.id, time * 1.8, 0);
       this.dummy.updateMatrix();
       this.mesh.setMatrixAt(index, this.dummy.matrix);
-      this.mesh.setColorAt(index, this.liveColor);
+      this.shardColor(shard, time, this.tempColor);
+      this.mesh.setColorAt(index, this.tempColor);
       this.lastSeen.set(shard.id, shard);
       index++;
     }
@@ -166,6 +176,29 @@ export class XpShardRenderer {
     this.mesh.count = index;
     this.mesh.instanceMatrix.needsUpdate = true;
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+
+  /**
+   * C4 per-instance identity color:
+   * - locked shards use the owner tank's identity color exactly;
+   * - after neutralization, lerp source identity → neutral XP over the
+   *   content-configured transition, then stay neutral.
+   */
+  private shardColor(shard: XpShardState, time: number, out: THREE.Color): void {
+    if (shard.ownerTankId !== null) {
+      out.setHex(identityColorForTank(shard.ownerTankId).numeric);
+      return;
+    }
+    if (shard.sourceTankId === null) {
+      out.setHex(NEUTRAL_XP_COLOR.numeric);
+      return;
+    }
+    const elapsed =
+      shard.neutralizedAt === null ? 0 : Math.max(0, time - shard.neutralizedAt);
+    const t = Math.min(1, elapsed / OWNERSHIP_COLOR_TRANSITION_SECONDS);
+    this.lerpSource.setHex(identityColorForTank(shard.sourceTankId).numeric);
+    this.lerpTarget.setHex(NEUTRAL_XP_COLOR.numeric);
+    out.copy(this.lerpSource).lerp(this.lerpTarget, t);
   }
 
   /** Clear every internal map and the draw count (rematch/reset). */

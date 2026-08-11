@@ -122,9 +122,16 @@ export interface XpShardState {
   vz: number;
   age: number;
   collected: boolean;
-  /** M07: only the owning tank may collect; award goes to this player. */
+  /** C4: immutable source tank (identity color interpolation/history). */
+  sourceTankId: TankId | null;
+  /** C4: current owner; becomes null when the shard neutralizes. */
+  ownerTankId: TankId | null;
+  /** C4: authoritative neutralization deadline (simulation time). */
+  ownershipExpiresAt: number | null;
+  /** C4: simulation time when the shard became neutral. */
+  neutralizedAt: number | null;
+  /** M07: player credited with the shard (statistics). */
   ownerPlayerId?: PlayerId;
-  ownerTankId?: TankId;
 }
 
 export interface ShellState {

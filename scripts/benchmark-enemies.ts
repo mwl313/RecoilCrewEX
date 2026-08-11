@@ -279,6 +279,7 @@ function addCombatPressure(match: Match, count: number): void {
       y: 0.6,
       z: match.state.tank.z + Math.cos(angle) * radius,
       vx: 0, vy: 0, vz: 0, age: 0, collected: false,
+      sourceTankId: null, ownerTankId: null, ownershipExpiresAt: null, neutralizedAt: null,
     });
   }
 }

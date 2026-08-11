@@ -6,7 +6,10 @@ import type { XpShardState } from '../../src/shared/types';
 const DT = 1 / 30;
 
 function shard(id: number, x = id): XpShardState {
-  return { id, value: 1, x, y: 0.6, z: 0, vx: 0, vy: 0, vz: 0, age: 0, collected: false };
+  return {
+    id, value: 1, x, y: 0.6, z: 0, vx: 0, vy: 0, vz: 0, age: 0, collected: false,
+    sourceTankId: null, ownerTankId: null, ownershipExpiresAt: null, neutralizedAt: null,
+  };
 }
 
 function matrices(renderer: XpShardRenderer, count: number): THREE.Matrix4[] {
@@ -20,6 +23,39 @@ function matrices(renderer: XpShardRenderer, count: number): THREE.Matrix4[] {
 }
 
 describe('XP shard instancing (second-pass)', () => {
+  it('C4: locked shards use the owner identity color; neutral shards lerp to neutral XP', () => {
+    const scene = new THREE.Scene();
+    const renderer = new XpShardRenderer(scene);
+    const color = new THREE.Color();
+    const locked: XpShardState = {
+      ...shard(1),
+      sourceTankId: 0,
+      ownerTankId: 0,
+      ownershipExpiresAt: 100,
+      neutralizedAt: null,
+    };
+    renderer.update([locked], 0, DT);
+    renderer.mesh.getColorAt(0, color);
+    expect(color.getHex()).toBe(0x3c8dff);
+
+    const mid: XpShardState = {
+      ...shard(2, 2),
+      sourceTankId: 0,
+      ownerTankId: null,
+      ownershipExpiresAt: 0,
+      neutralizedAt: 0,
+    };
+    renderer.update([mid], 0.2, DT); // t = 0.2 / 0.4 = 0.5 lerp
+    renderer.mesh.getColorAt(0, color);
+    expect(color.getHex()).not.toBe(0x3c8dff);
+    expect(color.getHex()).not.toBe(0x8fe8ff);
+
+    renderer.update([mid], 0.5, DT); // transition complete
+    renderer.mesh.getColorAt(0, color);
+    expect(color.getHex()).toBe(0x8fe8ff);
+    renderer.dispose();
+  });
+
   it('remove slot 0 while slot 1 remains: the remaining shard stays visible', () => {
     const scene = new THREE.Scene();
     const renderer = new XpShardRenderer(scene);

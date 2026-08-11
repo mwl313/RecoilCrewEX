@@ -18,6 +18,7 @@ function state(time: number, z: number, yaw = 0): MatchState {
     fleet: {
       tanks: [{
         id: 0,
+        identityColorId: 'fleet-blue',
         archetypeId: 'tank.default',
         controlMode: 'solo',
         body: tank,

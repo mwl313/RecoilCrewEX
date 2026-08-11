@@ -8,6 +8,7 @@ import {
   validateFleetLobby,
 } from '../../src/shared/fleet/lobby';
 import type { PlayerAssignment } from '../../src/shared/fleet/ownership';
+import { identityColorForTank } from '../../src/shared/fleet/tankIdentity';
 
 const pack = loadContentPackFromFilesystem('content');
 const world = createStaticArenaWorld();
@@ -40,19 +41,20 @@ describe('all valid fleet compositions (M11)', () => {
       if (c.preset === 'custom') {
         // Build the custom layouts by mutating preset data.
         if (c.name.startsWith('1 player')) {
-          layout.tanks = [{ tankId: 0, controlMode: 'solo', archetypeId: 'archetype.striker', stations: [{ station: 'solo', playerId: null }] }];
+          layout.tanks = [{ tankId: 0, identityColorId: identityColorForTank(0).id, controlMode: 'solo', archetypeId: 'archetype.striker', stations: [{ station: 'solo', playerId: null }] }];
         } else if (c.name.startsWith('3 players / 3')) {
           layout.tanks = [0, 1, 2].map((tankId) => ({
             tankId,
+            identityColorId: identityColorForTank(tankId).id,
             controlMode: 'solo' as const,
             archetypeId: 'archetype.striker',
             stations: [{ station: 'solo' as const, playerId: null }],
           }));
         } else if (c.name.startsWith('4 players / Split + 2')) {
           layout.tanks = [
-            { tankId: 0, controlMode: 'split' as const, archetypeId: 'archetype.striker', stations: [{ station: 'driver' as const, playerId: null }, { station: 'gunner' as const, playerId: null }] },
-            { tankId: 1, controlMode: 'solo' as const, archetypeId: 'archetype.striker', stations: [{ station: 'solo' as const, playerId: null }] },
-            { tankId: 2, controlMode: 'solo' as const, archetypeId: 'archetype.striker', stations: [{ station: 'solo' as const, playerId: null }] },
+            { tankId: 0, identityColorId: identityColorForTank(0).id, controlMode: 'split' as const, archetypeId: 'archetype.striker', stations: [{ station: 'driver' as const, playerId: null }, { station: 'gunner' as const, playerId: null }] },
+            { tankId: 1, identityColorId: identityColorForTank(1).id, controlMode: 'solo' as const, archetypeId: 'archetype.striker', stations: [{ station: 'solo' as const, playerId: null }] },
+            { tankId: 2, identityColorId: identityColorForTank(2).id, controlMode: 'solo' as const, archetypeId: 'archetype.striker', stations: [{ station: 'solo' as const, playerId: null }] },
           ];
         }
       }

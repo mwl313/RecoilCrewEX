@@ -7,6 +7,7 @@
  */
 import type { PlayerId, TankControlMode, TankId, TankStation } from './ownership';
 import { TANK_STATIONS } from './ownership';
+import { identityColorForTank, type TankIdentityColorId } from './tankIdentity';
 
 export type FleetPresetId =
   | 'sharedCrew'
@@ -23,6 +24,8 @@ export interface FleetStationSlotView {
 
 export interface FleetTankSlotView {
   tankId: TankId;
+  /** C4: stable server-assigned identity color for this tank slot. */
+  identityColorId: TankIdentityColorId;
   controlMode: TankControlMode;
   archetypeId: string;
   stations: FleetStationSlotView[];
@@ -77,6 +80,7 @@ export function emptyFleetLobby(preset: FleetPresetId = 'sharedCrew'): FleetLobb
     preset,
     tanks: presetTanks(preset).map(({ tankId, controlMode }) => ({
       tankId,
+      identityColorId: identityColorForTank(tankId).id,
       controlMode,
       archetypeId: 'tank.default',
       stations: stationsForMode(controlMode).map((station) => ({ station, playerId: null })),

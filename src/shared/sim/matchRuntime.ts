@@ -55,6 +55,7 @@ import {
 } from '../fleet/ownership';
 import type { FleetMatchState } from '../fleet/state';
 import { createPlayerProgression, createRewardGuardState, createTankProgression, createTankRelicState } from '../fleet/state';
+import { identityColorForTank } from '../fleet/tankIdentity';
 import { FleetSystem } from '../fleet/fleetSystem';
 import { defaultArchetypeId } from '../fleet/archetypes';
 
@@ -132,6 +133,7 @@ function initialState(
     };
     return {
       id,
+      identityColorId: identityColorForTank(id).id,
       archetypeId: archetypeIds?.get(id) ?? rules.mode?.tank ?? defaultArchetypeId(),
       controlMode: (
         assignments

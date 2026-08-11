@@ -2,6 +2,8 @@
   "id": "xpPickup.default",
   "label": "Default XP Shard Pickup",
   "life": 30,
+  "ownershipLockSeconds": 8,
+  "ownershipColorTransitionSeconds": 0.4,
   "magnet": {
     "baseRadius": 10,
     "minimumPullSpeed": 20,

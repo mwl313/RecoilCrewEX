@@ -1,6 +1,8 @@
 import { pushEvent, type SystemContext } from '../sim/systems/systemContext';
 import type { XpShardState } from '../types';
-import { livingTankBodies } from '../fleet/combat';
+import { nearestLivingTankId } from '../fleet/combat';
+import type { TankId } from '../fleet/ownership';
+import type { XpPickupDefinition } from '../content/schemas/progression';
 
 /**
  * Authoritative XP shard pickups. Normal kills create shards; purge never
@@ -14,12 +16,14 @@ export class XpShardSystem {
     x: number,
     z: number,
     ownerPlayerId?: string,
-    ownerTankId?: number,
+    ownerTankId?: TankId | null,
   ): void {
     if (!this.ctx.rules.progressionEnabled) return;
     const s = this.ctx.state;
     const def = this.ctx.rules.xpPickupContent;
     const life = def?.life ?? 30;
+    const lockSeconds = def?.ownershipLockSeconds ?? 8;
+    const sourceTank = ownerTankId ?? null;
     s.xpShards.push({
       id: s.nextXpShardId++,
       value,
@@ -31,16 +35,19 @@ export class XpShardSystem {
       vz: 0,
       age: 0,
       collected: false,
+      sourceTankId: sourceTank,
+      ownerTankId: sourceTank,
+      ownershipExpiresAt:
+        sourceTank !== null ? s.time + lockSeconds : null,
+      neutralizedAt: null,
       ownerPlayerId,
-      ownerTankId,
     });
     void life;
   }
 
   update(dt: number): void {
     const s = this.ctx.state;
-    const tanks = livingTankBodies(this.ctx);
-    if (tanks.length === 0 || !this.ctx.rules.progressionEnabled) {
+    if (!this.ctx.rules.progressionEnabled) {
       this.expire(dt);
       return;
     }
@@ -49,7 +56,6 @@ export class XpShardSystem {
       this.expire(dt);
       return;
     }
-    const magnet = this.ctx.rules.resolver.resolve('progression.magnetRadius');
     const { collectRadius, minimumPullSpeed, maximumPullSpeed, accelerationExponent } = def.magnet;
     for (const shard of s.xpShards) {
       if (shard.collected) continue;
@@ -59,42 +65,77 @@ export class XpShardSystem {
         this.ctx.progression?.noteMissedShard(shard.value);
         continue;
       }
-      // M07 owner lock: only the owning tank can magnetize/collect a shard;
-      // a split tank may collect shards belonging to either occupant.
-      const ownerTank = shard.ownerTankId !== undefined
-        ? this.ctx.state.fleet.tanks.find((e) => e.id === shard.ownerTankId && e.body.deadT <= 0)
-        : undefined;
-      const t = ownerTank ? ownerTank.body : tanks[0];
-      const bestD = Math.hypot(t.x - shard.x, t.z - shard.z);
-      const dx = t.x - shard.x;
-      const dz = t.z - shard.z;
-      const d = Math.hypot(dx, dz);
-      if (d < collectRadius) {
-        shard.collected = true;
-        const ownerPlayerId = shard.ownerPlayerId ?? this.ctx.state.fleet.players[0]?.playerId ?? 'single';
-        const ownerTankId =
-          shard.ownerTankId ??
-          this.ctx.state.fleet.players.find((p) => p.playerId === ownerPlayerId)?.assignment.tankId;
-        if (ownerTankId !== undefined && ownerTankId !== null) {
-          this.ctx.progression?.addTankXp(ownerTankId, shard.value, shard.x, shard.y, shard.z);
-        }
-        pushXpEvent(this.ctx, shard, shard.value);
-        continue;
+      // C4 authoritative neutralization (simulation time; never client).
+      if (
+        shard.ownerTankId !== null &&
+        shard.ownershipExpiresAt !== null &&
+        s.time >= shard.ownershipExpiresAt
+      ) {
+        shard.ownerTankId = null;
+        shard.neutralizedAt = s.time;
       }
-      if (d < magnet && (!shard.ownerTankId || ownerTank)) {
-        const closeness = 1 - d / Math.max(0.001, magnet);
-        const pull = minimumPullSpeed + (maximumPullSpeed - minimumPullSpeed) * Math.pow(closeness, accelerationExponent);
-        const nx = dx / (d || 1);
-        const nz = dz / (d || 1);
-        shard.vx = nx * pull;
-        shard.vz = nz * pull;
-        shard.x += shard.vx * dt;
-        shard.z += shard.vz * dt;
-        shard.y += (t.y + 0.7 - shard.y) * Math.min(1, dt * 3);
+      if (shard.ownerTankId !== null) {
+        // Locked: only the owner tank can attract/collect.
+        const owner = s.fleet.tanks.find((e) => e.id === shard.ownerTankId);
+        if (!owner || owner.body.deadT > 0) continue;
+        this.magnetAndCollect(shard, owner.body, def, shard.ownerTankId, dt);
+      } else {
+        // Neutral: nearest living eligible tank attracts/collects.
+        const collectorId = nearestLivingTankId(this.ctx, shard.x, shard.z);
+        if (collectorId === null) continue;
+        const collector = s.fleet.tanks.find((e) => e.id === collectorId);
+        if (!collector) continue;
+        this.magnetAndCollect(shard, collector.body, def, collectorId, dt);
       }
     }
     // Collected and expired shards never accumulate in authoritative state.
     s.xpShards = s.xpShards.filter((shard) => !shard.collected);
+  }
+
+  private magnetAndCollect(
+    shard: XpShardState,
+    body: { x: number; y: number; z: number },
+    def: XpPickupDefinition,
+    collectorTankId: TankId,
+    dt: number,
+  ): void {
+    const magnet = this.magnetRadiusFor(collectorTankId);
+    const dx = body.x - shard.x;
+    const dz = body.z - shard.z;
+    const d = Math.hypot(dx, dz);
+    if (d < def.magnet.collectRadius) {
+      shard.collected = true;
+      this.ctx.progression?.addTankXp(collectorTankId, shard.value, shard.x, shard.y, shard.z);
+      pushXpEvent(this.ctx, shard, shard.value);
+      return;
+    }
+    if (d < magnet) {
+      const closeness = 1 - d / Math.max(0.001, magnet);
+      const pull =
+        def.magnet.minimumPullSpeed +
+        (def.magnet.maximumPullSpeed - def.magnet.minimumPullSpeed) *
+          Math.pow(closeness, def.magnet.accelerationExponent);
+      const nx = dx / (d || 1);
+      const nz = dz / (d || 1);
+      shard.vx = nx * pull;
+      shard.vz = nz * pull;
+      shard.x += shard.vx * dt;
+      shard.z += shard.vz * dt;
+      shard.y += (body.y + 0.7 - shard.y) * Math.min(1, dt * 3);
+    }
+  }
+
+  /** C4: collector tank's own magnet radius (per-tank resolver). */
+  private magnetRadiusFor(tankId: TankId): number {
+    const tankRules = this.ctx.fleetSystem?.getTank(tankId)?.rules;
+    if (tankRules) {
+      try {
+        return tankRules.resolve('progression.magnetRadius');
+      } catch {
+        // fall through to the match resolver for legacy layouts
+      }
+    }
+    return this.ctx.rules.resolver.resolve('progression.magnetRadius');
   }
 
   private expire(dt: number): void {

@@ -19,8 +19,8 @@ the authoritative engineering methodology is
 - **Status:** **CORRECTION REQUIRED** — the fleet foundation is preserved,
   but the release-blocking ownership/authority defects in the full code audit
   must be repaired before merge.
-- **Current phase:** C3 — Migrate progression authority from players to
-  tanks (complete; C4 next)
+- **Current phase:** C4 — Tank identity colors and XP shard ownership
+  lifecycle (complete; C5 next)
 - **Substep:** none (single-step phases)
 - **Completed milestones:** M00 (`484b0ec`), M01 (`d6121b3`), M02 (`b48aa9b`), M03 (`128bca0`), M04 (`4e7a93e`), M05 (`5732fd0`), M06 (`ad4c70c`), M07 (`ad1997d`), M08 (`000157e`), M09 (`64f457f`), M10 (`8de50b7`), M11 (see final report for ending SHA)
 - **Overall goal (correction):** execute correction phases C0 through C10
@@ -46,8 +46,8 @@ upgrades player-owned. Progression is tank-owned (`TankId`).
 | C0 Correct authority and recovery state | COMPLETE (`c74421e`) | correction docs + state; no gameplay change |
 | C1 Identity fallbacks and protocol authority | COMPLETE (`1aa04d8`) | invalid TankId fails safe; local acks; mandatory impulse tankId; Solo actions |
 | C2 Per-tank rules and weapon context | COMPLETE (`42fc19a`) | real per-tank resolver; WeaponFireContext; correct origin/recoil/ownership |
-| C3 Tank-owned progression | COMPLETE | TankProgressionState; sourceTankId XP; paired Split offers; player stats only |
-| C4 Identity colors + XP shard lifecycle | NOT STARTED | stable colors; locked→neutral shards; per-instance renderer |
+| C3 Tank-owned progression | COMPLETE (`df11370`) | TankProgressionState; sourceTankId XP; paired Split offers; player stats only |
+| C4 Identity colors + XP shard lifecycle | COMPLETE | stable colors; locked→neutral shards; per-instance renderer |
 | C5 Overhead triangular marker | NOT STARTED | one identity-color marker per multiplayer tank |
 | C6 Tank-local relic runtime | NOT STARTED | per-tank projector/triggers/capabilities; target-aware effects |
 | C7 Allied cannon | NOT STARTED | allied shell collision; friendlyCannon 0.5×; target shield; full knockback |
@@ -478,6 +478,15 @@ implementation report.
 - C3: `npm test` — 214/221 files PASS, 1640/1648 tests PASS (documented
   pre-existing baseline failures plus the known `chargeScaling` flake; no
   new regressions).
+- C4 focused: `tests/pickups/xpShardOwnership.test.ts` +
+  `tests/pickups/xpShardRenderer.test.ts` — 2 files, 13 tests PASS.
+- C4 broader: pickups/fleet/lobby/netcode/progression — 72 files, 418 tests
+  PASS.
+- C4: `npx tsc --noEmit` — PASS; `npm run build` — PASS (content pack
+  regenerated with ownership lock/transition fields).
+- C4: `npm test` — 215/222 files PASS, 1646/1654 tests PASS (documented
+  pre-existing baseline failures plus the known `chargeScaling` flake; no
+  new regressions).
 
 ### C1 pre-existing failure status (reproduced at C0 in an isolated worktree)
 
@@ -512,9 +521,10 @@ this run.
 C2 — True per-tank resolvers and explicit `WeaponFireContext`: every weapon
 C3 — Migrate progression authority from players to tanks: XP, level, queue,
 C4 — Tank identity colors and XP shard ownership lifecycle: stable
-server-assigned identity colors; locked XP shards with owner-only magnet/
-collection; timed neutralization; per-instance renderer colors; identity in
-minimap/lobby/HUD.
+C5 — Multiplayer overhead triangular markers: one camera-facing identity-
+colored triangle per active tank, shared palette/materials, screen-stable
+size, distance fade, disabled opacity, clean rematch/reconnect lifecycle,
+no Single Player markers.
 
 ## Authoritative files
 

@@ -12,6 +12,7 @@
 import type { PlayerAssignment, PlayerId, TankControlMode, TankId } from './ownership';
 import type { TankState, TurretState } from '../types';
 import type { PlayerUpgradeSelection, TankLevelUpTransaction } from '../progression/progressionTypes';
+import type { TankIdentityColorId } from './tankIdentity';
 
 /** Tank-scoped relic inventory (fully owned per tank from M09 onward). */
 export interface TankRelicState {
@@ -31,6 +32,8 @@ export interface RewardGuardState {
 
 export interface TankEntityState {
   id: TankId;
+  /** C4: stable server-assigned semantic identity color. */
+  identityColorId: TankIdentityColorId;
   archetypeId: string;
   controlMode: TankControlMode;
   body: TankState;

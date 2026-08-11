@@ -97,8 +97,8 @@ describe('XP shard lifecycle (bug-fix phase 5)', () => {
     const scene = new THREE.Scene();
     const renderer = new XpShardRenderer(scene);
     const shards = [
-      { id: 1, value: 5, x: 0, y: 0.6, z: 0, vx: 0, vy: 0, vz: 0, age: 0, collected: false },
-      { id: 2, value: 5, x: 2, y: 0.6, z: 0, vx: 0, vy: 0, vz: 0, age: 0, collected: false },
+      { id: 1, value: 5, x: 0, y: 0.6, z: 0, vx: 0, vy: 0, vz: 0, age: 0, collected: false, sourceTankId: null, ownerTankId: null, ownershipExpiresAt: null, neutralizedAt: null },
+      { id: 2, value: 5, x: 2, y: 0.6, z: 0, vx: 0, vy: 0, vz: 0, age: 0, collected: false, sourceTankId: null, ownerTankId: null, ownershipExpiresAt: null, neutralizedAt: null },
     ];
     renderer.update(shards, 0, DT);
     const mesh = (renderer as unknown as { mesh: THREE.InstancedMesh }).mesh;

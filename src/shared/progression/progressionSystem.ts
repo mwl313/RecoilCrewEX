@@ -1214,7 +1214,7 @@ export class ProgressionSystem {
     x: number,
     z: number,
     ownerPlayerId?: string,
-    ownerTankId?: number,
+    ownerTankId?: TankId | null,
   ): void {
     if (!this.isEnabled) return;
     const def = this.ctx.rules.progressionContent;
@@ -1229,7 +1229,7 @@ export class ProgressionSystem {
     x: number,
     z: number,
     ownerPlayerId?: string,
-    ownerTankId?: number,
+    ownerTankId?: TankId | null,
   ): void {
     if (!this.isEnabled || value <= 0 || count <= 0) return;
     const base = Math.floor(value / count);

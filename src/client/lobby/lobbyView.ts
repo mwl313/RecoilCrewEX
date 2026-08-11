@@ -1,6 +1,7 @@
 import type { ClientLobbyState, CrewSeat, LobbyChatMessage } from '../../shared/lobby/lobbyTypes';
 import type { FleetPresetId, FleetTankSlotView } from '../../shared/fleet/lobby';
 import { VEHICLE_ARCHETYPES } from '../../shared/fleet/archetypes';
+import { identityColorById } from '../../shared/fleet/tankIdentity';
 import { localization } from '../localization/localizationService';
 import type { LocalizationService } from '../localization/localizationTypes';
 
@@ -254,9 +255,13 @@ export class LobbyView {
     card.dataset.tankId = String(tank.tankId);
     const seatHeader = el('div', 'lobby-player__seat');
     const roleLabel = tank.controlMode === 'solo' ? 'SOLO' : 'SPLIT';
+    const colorChip = el('span', 'lobby-tank-color');
+    colorChip.dataset.colorId = tank.identityColorId;
+    colorChip.style.background = identityColorById(tank.identityColorId).hex;
     seatHeader.append(
       el('small', '', `TANK ${letter}`),
       el('strong', '', roleLabel),
+      colorChip,
     );
     card.appendChild(seatHeader);
     const stationsHost = el('div', 'lobby-fleet-stations');
